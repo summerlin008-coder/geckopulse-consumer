@@ -450,7 +450,7 @@ export function HealthInspectorRail({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E0D8] pt-3">
-            {selectedAsset.solanaMint ? (
+            {selectedAsset.solanaMint || selectedAsset.coingeckoId ? (
               <>
                 <button
                   type="button"
@@ -467,15 +467,17 @@ export function HealthInspectorRail({
                         : 'Verify on Solana RPC'}
                   </span>
                 </button>
-                <a
-                  href={`https://explorer.solana.com/address/${selectedAsset.solanaMint}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#525866] hover:text-[#0F172A]"
-                >
-                  <span>Solana Explorer</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
+                {selectedAsset.solanaMint && (
+                  <a
+                    href={`https://explorer.solana.com/address/${selectedAsset.solanaMint}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#525866] hover:text-[#0F172A]"
+                  >
+                    <span>Solana Explorer</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
               </>
             ) : (
               <span className="text-xs text-[#525866]">

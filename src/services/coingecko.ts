@@ -373,7 +373,7 @@ export async function fetchAllLivePulseFeeds(
   // Keep CoinGecko calls compact (2 calls) to avoid triggering 429 on public keyless tier
   const [solanaMarkets, xstocksMarkets] = await Promise.all([
     fetchJson<CgMarketCoin[]>(
-      `${CG_BASE}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=25&page=1&sparkline=true&price_change_percentage=1h,24h,7d`,
+      `${CG_BASE}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=40&page=1&sparkline=true&price_change_percentage=1h,24h,7d`,
       settings,
       forceFresh
     ),
@@ -408,8 +408,17 @@ export async function fetchAllLivePulseFeeds(
   const secondaryStable: CgMarketCoin[] = [];
   for (const coin of solanaMarkets) {
     if (!isConsumerSafeAssetName(coin.name, coin.symbol)) continue;
-    if (isStableOrWrappedSymbol(coin.symbol)) secondaryStable.push(coin);
-    else primarySolana.push(coin);
+    if (
+      isStableOrWrappedSymbol(
+        coin.symbol,
+        coin.current_price ?? undefined,
+        coin.price_change_percentage_24h ?? undefined
+      )
+    ) {
+      secondaryStable.push(coin);
+    } else {
+      primarySolana.push(coin);
+    }
   }
 
   for (const coin of [...primarySolana, ...secondaryStable]) {

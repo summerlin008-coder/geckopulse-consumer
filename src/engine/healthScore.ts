@@ -11,6 +11,9 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
   const checks: HealthCheckItem[] = [];
 
   // 1. Liquidity / Cash Cushion Check
+  const hasMarketActivity =
+    (input.liquidityUsd !== null && Number.isFinite(input.liquidityUsd)) ||
+    (Number.isFinite(input.volume24hUsd) && input.volume24hUsd > 0);
   const effectiveLiquidity =
     input.liquidityUsd !== null && Number.isFinite(input.liquidityUsd)
       ? input.liquidityUsd
@@ -19,7 +22,16 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
         : 0;
   const usingEstimatedLiquidity = input.liquidityUsd === null;
 
-  if (effectiveLiquidity < 25_000) {
+  if (!hasMarketActivity) {
+    score -= 18;
+    checks.push({
+      id: 'liquidity',
+      label: 'Cash cushion to exit',
+      status: 'caution',
+      summary: 'Pool depth unavailable',
+      detail: 'Live pool reserves could not be loaded right now; verify pool size before swapping.',
+    });
+  } else if (effectiveLiquidity < 25_000) {
     score -= 38;
     forceRed = true;
     checks.push({

@@ -42,7 +42,7 @@ type FeedTab = 'pulse' | 'stocks' | 'pools' | 'precheck';
 const WATCHLIST_KEY = 'geckopulse.watchlist.v1';
 const RULES_KEY = 'geckopulse.rules.v1';
 
-const DEFAULT_WATCHLIST = ['solana', 'nvidia-xstock', 'jupiter-exchange-solana'];
+const DEFAULT_WATCHLIST = ['solana', 'nvidia-xstock', 'coinbase-xstock'];
 const DEFAULT_RULES: PulseRule[] = [
   {
     id: 'default-nvdax-drop',
@@ -277,7 +277,10 @@ export function App() {
   }
 
   async function handlePreCheckMint(mintAddress: string): Promise<PulseAsset> {
-    return runLiveSolanaTokenCheck(mintAddress, settings);
+    const existing = assets.find(
+      (a) => a.solanaMint && a.solanaMint.toLowerCase() === mintAddress.trim().toLowerCase()
+    );
+    return runLiveSolanaTokenCheck(existing ?? mintAddress, settings);
   }
 
   function handleAddPreCheckToWatch(asset: PulseAsset) {
@@ -584,7 +587,7 @@ export function App() {
         </div>
 
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E0D8] pt-5 text-xs text-[#525866]">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <span className="font-semibold text-[#0F172A]">Data powered by</span>
             <a
               href="https://www.coingecko.com/en/api"
@@ -603,7 +606,7 @@ export function App() {
             >
               GeckoTerminal
             </a>
-            <span>· On-chain safety verified via Solana Mainnet RPC</span>
+            <span className="text-[#525866]">On-chain checks via Solana Mainnet RPC</span>
           </div>
           <span>Consumer educational digest only — not investment advice.</span>
         </footer>
@@ -667,9 +670,14 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        isSandbox={provenance.mode === 'OFFLINE_SANDBOX'}
         onSave={(next) => {
           setSettings(next);
           loadLiveFeeds(next, true);
+        }}
+        onToggleSandbox={(enable) => {
+          if (enable) handleEnableSandbox();
+          else loadLiveFeeds(undefined, true);
         }}
         onClose={() => setSettingsOpen(false)}
       />

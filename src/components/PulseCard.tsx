@@ -24,9 +24,11 @@ export function PulseCard({
   onToggleWatch,
   onRunDeepCheck,
 }: PulseCardProps) {
+  const [imgLoaded, setImgLoaded] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   const positive = asset.priceChange24hPct >= 0;
   const hasSparkline = asset.sparkline7d.filter((n) => Number.isFinite(n)).length >= 2;
+  const canCheckSafety = Boolean(asset.solanaMint || asset.coingeckoId);
 
   return (
     <article
@@ -39,19 +41,26 @@ export function PulseCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          {asset.imageUrl && !imgFailed ? (
-            <img
-              src={asset.imageUrl}
-              alt={`${asset.name} icon`}
-              onError={() => setImgFailed(true)}
-              className="h-10 w-10 shrink-0 rounded-full border border-[#E5E0D8] bg-[#F2EFE9] object-cover"
-              loading="lazy"
-            />
-          ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#BBF7D0] bg-[#DCFCE7] text-xs font-extrabold text-[#047857]">
+          <div className="relative h-10 w-10 shrink-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#BBF7D0] bg-[#DCFCE7] text-xs font-extrabold text-[#047857]">
               {asset.symbol.slice(0, 3).toUpperCase()}
             </div>
-          )}
+            {asset.imageUrl && !imgFailed && (
+              <img
+                src={asset.imageUrl}
+                alt={`${asset.name} icon`}
+                loading="lazy"
+                onLoad={(e) => {
+                  if (e.currentTarget.naturalWidth > 2) setImgLoaded(true);
+                  else setImgFailed(true);
+                }}
+                onError={() => setImgFailed(true)}
+                className={`absolute inset-0 h-10 w-10 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] object-cover transition-opacity ${
+                  imgLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            )}
+          </div>
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -139,7 +148,7 @@ export function PulseCard({
           className="flex items-center gap-2"
           onClick={(e) => e.stopPropagation()}
         >
-          {asset.solanaMint && (
+          {canCheckSafety && (
             <button
               type="button"
               disabled={isCheckingOnChain}

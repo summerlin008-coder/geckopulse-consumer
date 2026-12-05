@@ -19,6 +19,14 @@ export interface StoryInput {
 const STABLE_OR_WRAPPED_SYMBOLS = new Set([
   'USDT',
   'USDC',
+  'USD1',
+  'USDP',
+  'USDD',
+  'TUSD',
+  'GUSD',
+  'BUSD',
+  'EURC',
+  'RLUSD',
   'PYUSD',
   'DAI',
   'FDUSD',
@@ -28,11 +36,28 @@ const STABLE_OR_WRAPPED_SYMBOLS = new Set([
   'CBBTC',
   'WBTC',
   'WETH',
+  'WSOL',
   'SOLVBTC',
 ]);
 
-export function isStableOrWrappedSymbol(symbol: string): boolean {
-  return STABLE_OR_WRAPPED_SYMBOLS.has(symbol.trim().toUpperCase());
+export function isStableOrWrappedSymbol(
+  symbol: string,
+  priceUsd?: number,
+  priceChange24hPct?: number
+): boolean {
+  const upper = symbol.trim().toUpperCase();
+  if (STABLE_OR_WRAPPED_SYMBOLS.has(upper)) return true;
+  if (
+    priceUsd !== undefined &&
+    priceChange24hPct !== undefined &&
+    /USD|EUR|CASH/.test(upper) &&
+    priceUsd >= 0.96 &&
+    priceUsd <= 1.04 &&
+    Math.abs(priceChange24hPct) < 0.8
+  ) {
+    return true;
+  }
+  return false;
 }
 
 const UNSAFE_CONSUMER_TOKEN_RE =
@@ -144,20 +169,34 @@ export interface DailyLeadBrief {
 export function selectLeadConsumerAsset(assets: PulseAsset[]): PulseAsset | null {
   if (assets.length === 0) return null;
 
-  // Prefer established, consumer-safe, non-stablecoin assets that pass green or amber health
-  const curatedPool = assets.filter(
+  // Prefer established, consumer-safe, Solana-verifiable non-stablecoin assets that pass green or amber health
+  const verifiedMintPool = assets.filter(
     (a) =>
+      a.solanaMint !== null &&
       (a.category === 'solana-movers' || a.category === 'tokenized-stocks') &&
-      !isStableOrWrappedSymbol(a.symbol) &&
+      !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
       isConsumerSafeAssetName(a.name, a.symbol) &&
       a.health.tier !== 'red'
   );
+
+  const curatedPool =
+    verifiedMintPool.length > 0
+      ? verifiedMintPool
+      : assets.filter(
+          (a) =>
+            (a.category === 'solana-movers' || a.category === 'tokenized-stocks') &&
+            !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
+            isConsumerSafeAssetName(a.name, a.symbol) &&
+            a.health.tier !== 'red'
+        );
 
   const candidates =
     curatedPool.length > 0
       ? curatedPool
       : assets.filter(
-          (a) => !isStableOrWrappedSymbol(a.symbol) && isConsumerSafeAssetName(a.name, a.symbol)
+          (a) =>
+            !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
+            isConsumerSafeAssetName(a.name, a.symbol)
         );
 
   const pool = candidates.length > 0 ? candidates : assets;

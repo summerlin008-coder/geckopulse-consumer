@@ -49,6 +49,23 @@ if (!allSrcText.includes('LIVE_API') || !allSrcText.includes('OFFLINE_SANDBOX'))
   errors.push('Missing explicit data provenance state handling (LIVE_API / OFFLINE_SANDBOX) in src/');
 }
 
+// Ensure README.md includes required hackathon attribution & architecture sections
+const readmePath = path.join(root, 'README.md');
+if (!fs.existsSync(readmePath)) {
+  errors.push('Missing README.md in repository root');
+} else {
+  const readme = fs.readFileSync(readmePath, 'utf8');
+  if (!readme.includes('How CoinGecko API Is Used')) {
+    errors.push('README.md missing "How CoinGecko API Is Used" section');
+  }
+  if (!readme.includes('How Solana Is Used')) {
+    errors.push('README.md missing "How Solana Is Used" section');
+  }
+  if (!readme.includes('coingecko.com')) {
+    errors.push('README.md missing CoinGecko API attribution link');
+  }
+}
+
 // Ensure .env.example exists and .env is excluded in .gitignore
 if (!fs.existsSync(path.join(root, '.env.example'))) {
   errors.push('Missing .env.example in repository root');

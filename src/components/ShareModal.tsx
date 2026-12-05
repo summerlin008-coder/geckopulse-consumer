@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Check, Copy, Download, X } from 'lucide-react';
+import { formatSignedPct, formatUsd } from '../engine/formatters';
 import type { PulseAsset, TriggeredPulseAlert } from '../engine/types';
 import { renderMorningPulseCardDataUrl } from '../services/shareCard';
 
@@ -22,11 +23,13 @@ export function ShareModal({
 }: ShareModalProps) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copiedText, setCopiedText] = useState(false);
 
   useEffect(() => {
     if (!open || !leadAsset) return;
     let cancelled = false;
     setError(null);
+    setCopiedText(false);
     renderMorningPulseCardDataUrl({
       leadAsset,
       watchlistAssets,
@@ -48,6 +51,35 @@ export function ShareModal({
 
   if (!open) return null;
 
+  async function handleCopyTextBrief() {
+    if (!leadAsset) return;
+    const watchLines = watchlistAssets
+      .slice(0, 3)
+      .map(
+        (a) =>
+          `• ${a.symbol.toUpperCase()}: ${formatUsd(a.priceUsd)} (${formatSignedPct(a.priceChange24hPct)}) — ${a.health.tierLabel}`
+      )
+      .join('\n');
+
+    const text = [
+      `GeckoPulse Daily Brief (${new Date().toLocaleDateString('en-US')})`,
+      `${leadAsset.story.headline}`,
+      `${leadAsset.story.whyMoving} ${leadAsset.story.safetyTakeaway}`,
+      watchLines ? `\nWatchlist:\n${watchLines}` : '',
+      `\nData powered by CoinGecko API & Solana Mainnet RPC`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 2000);
+    } catch {
+      // clipboard denied in headless context
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/45 p-4 backdrop-blur-xs"
@@ -62,7 +94,7 @@ export function ShareModal({
               Shareable Morning Pulse Card
             </h2>
             <p className="text-xs text-[#525866]">
-              Exports a crisp PNG snapshot with explicit CoinGecko API attribution.
+              Exports a PNG card or plain-English digest with CoinGecko API attribution.
             </p>
           </div>
           <button
@@ -91,13 +123,22 @@ export function ShareModal({
           )}
         </div>
 
-        <div className="mt-4 flex items-center justify-end gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#E5E0D8] px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+            className="rounded-lg border border-[#E5E0D8] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
           >
             Close
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyTextBrief}
+            disabled={!leadAsset}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9] disabled:opacity-50"
+          >
+            {copiedText ? <Check className="h-3.5 w-3.5 text-[#00A86B]" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copiedText ? 'Copied Brief' : 'Copy Text Brief'}</span>
           </button>
           {dataUrl && (
             <a

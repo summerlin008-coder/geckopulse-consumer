@@ -157,6 +157,29 @@ describe('evaluateAssetHealth', () => {
     expect(res.score).toBeLessThan(46);
   });
 
+  it('never labels unavailable pool depth as $0 thin pool', () => {
+    const res = evaluateAssetHealth({
+      symbol: 'UNKNOWN',
+      name: 'Unindexed Mint',
+      category: 'solana-movers',
+      priceUsd: 0,
+      priceChange24hPct: 0,
+      volume24hUsd: 0,
+      liquidityUsd: null,
+      marketCapUsd: null,
+      poolAgeDays: null,
+      buys24h: null,
+      sells24h: null,
+      top10HoldersPct: null,
+      isHoneypot: null,
+      gtScore: null,
+      mintSafety: null,
+    });
+    const liqCheck = res.checks.find((c) => c.id === 'liquidity');
+    expect(liqCheck?.summary).toBe('Pool depth unavailable');
+    expect(res.tier).toBe('green');
+  });
+
   it('caps honeypots immediately into red risk tier', () => {
     const res = evaluateAssetHealth({
       symbol: 'TRAP',
@@ -318,8 +341,9 @@ describe('storyBrief & watchlistRules', () => {
 
   it('filters stablecoins and unsafe names out of the daily lead spotlight', () => {
     expect(isStableOrWrappedSymbol('usdt')).toBe(true);
+    expect(isStableOrWrappedSymbol('USD1', 0.9986, 0.01)).toBe(true);
     expect(isStableOrWrappedSymbol('CBBTC')).toBe(true);
-    expect(isStableOrWrappedSymbol('NVDAx')).toBe(false);
+    expect(isStableOrWrappedSymbol('NVDAx', 131.05, -9.0)).toBe(false);
     expect(isConsumerSafeAssetName('p=nis', 'P=NIS')).toBe(false);
     expect(isConsumerSafeAssetName('NVIDIA xStock', 'NVDAx')).toBe(true);
 
