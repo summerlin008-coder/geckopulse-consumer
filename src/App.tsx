@@ -1,0 +1,611 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Bookmark,
+  Filter,
+  Search,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
+import { HeaderBar } from './components/HeaderBar';
+import { HealthInspectorRail } from './components/HealthInspectorRail';
+import { PreCheckTab } from './components/PreCheckTab';
+import { PulseCard } from './components/PulseCard';
+import { SettingsModal } from './components/SettingsModal';
+import { ShareModal } from './components/ShareModal';
+import { buildDailyLeadBrief } from './engine/storyBrief';
+import type {
+  DataProvenanceState,
+  HealthTier,
+  PulseAsset,
+  PulseRule,
+} from './engine/types';
+import {
+  evaluatePulseRules,
+  safeParseRules,
+  safeParseSavedIds,
+} from './engine/watchlistRules';
+import {
+  ApiRateLimitError,
+  fetchAllLivePulseFeeds,
+  runLiveSolanaTokenCheck,
+  type ApiSettings,
+} from './services/coingecko';
+import { buildDeterministicSandboxAssets } from './services/sandboxData';
+import { DEFAULT_SOLANA_RPC_URL, fetchSolanaSlot } from './services/solanaRpc';
+
+type FeedTab = 'pulse' | 'stocks' | 'pools' | 'precheck';
+
+const WATCHLIST_KEY = 'geckopulse.watchlist.v1';
+const RULES_KEY = 'geckopulse.rules.v1';
+
+const DEFAULT_WATCHLIST = ['solana', 'nvidia-xstock', 'jupiter-exchange-solana'];
+const DEFAULT_RULES: PulseRule[] = [
+  {
+    id: 'default-nvdax-drop',
+    assetId: 'nvidia-xstock',
+    symbol: 'NVDAx',
+    type: 'daily_drop_pct',
+    threshold: 5,
+    enabled: true,
+    createdAt: '2026-12-05T00:00:00Z',
+  },
+  {
+    id: 'default-sol-jump',
+    assetId: 'solana',
+    symbol: 'SOL',
+    type: 'daily_jump_pct',
+    threshold: 5,
+    enabled: true,
+    createdAt: '2026-12-05T00:00:00Z',
+  },
+];
+
+export function App() {
+  const [assets, setAssets] = useState<PulseAsset[]>([]);
+  const [activeTab, setActiveTab] = useState<FeedTab>('pulse');
+  const [healthFilter, setHealthFilter] = useState<'all' | HealthTier>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [railTab, setRailTab] = useState<'watchlist' | 'health'>('watchlist');
+  const [mobileView, setMobileView] = useState<'feed' | 'rail'>('feed');
+
+  const [watchedIds, setWatchedIds] = useState<string[]>(() =>
+    safeParseSavedIds(localStorage.getItem(WATCHLIST_KEY), DEFAULT_WATCHLIST)
+  );
+  const [rules, setRules] = useState<PulseRule[]>(() =>
+    safeParseRules(localStorage.getItem(RULES_KEY), DEFAULT_RULES)
+  );
+
+  const [settings, setSettings] = useState<ApiSettings>({
+    coingeckoApiKey: '',
+    coingeckoTier: 'public',
+    solanaRpcUrl: DEFAULT_SOLANA_RPC_URL,
+  });
+
+  const [provenance, setProvenance] = useState<DataProvenanceState>({
+    mode: 'LIVE_API',
+    lastSyncedAt: null,
+    solanaSlot: null,
+    sourceSummary: 'Connecting to CoinGecko API and Solana Mainnet...',
+    errorMessage: null,
+  });
+
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [checkingMintId, setCheckingMintId] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchedIds));
+  }, [watchedIds]);
+
+  useEffect(() => {
+    localStorage.setItem(RULES_KEY, JSON.stringify(rules));
+  }, [rules]);
+
+  const loadLiveFeeds = useCallback(async (overrideSettings?: ApiSettings) => {
+    const activeSettings = overrideSettings ?? settings;
+    setIsRefreshing(true);
+    try {
+      const [feedResult, slotResult] = await Promise.all([
+        fetchAllLivePulseFeeds(activeSettings),
+        fetchSolanaSlot(activeSettings.solanaRpcUrl).catch(() => null),
+      ]);
+
+      setAssets(feedResult.assets);
+      setSelectedAssetId((prev) => prev ?? feedResult.assets[0]?.id ?? null);
+      setProvenance({
+        mode: 'LIVE_API',
+        lastSyncedAt: feedResult.syncedAt,
+        solanaSlot: slotResult,
+        sourceSummary: 'Live CoinGecko Markets, RWAs, GeckoTerminal Pools & Solana RPC',
+        errorMessage: null,
+      });
+    } catch (err) {
+      const isRateLimit = err instanceof ApiRateLimitError;
+      setProvenance((prev) => ({
+        mode: isRateLimit ? 'RATE_LIMITED' : 'ERROR',
+        lastSyncedAt: prev.lastSyncedAt,
+        solanaSlot: prev.solanaSlot,
+        sourceSummary: isRateLimit
+          ? 'CoinGecko public API rate limit reached'
+          : 'Unable to reach live market APIs',
+        errorMessage:
+          err instanceof Error ? err.message : 'Live market fetch failed.',
+      }));
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    loadLiveFeeds();
+  }, [loadLiveFeeds]);
+
+  function handleEnableSandbox() {
+    const sandboxAssets = buildDeterministicSandboxAssets();
+    setAssets(sandboxAssets);
+    setSelectedAssetId(sandboxAssets[0].id);
+    setProvenance({
+      mode: 'OFFLINE_SANDBOX',
+      lastSyncedAt: new Date().toISOString(),
+      solanaSlot: null,
+      sourceSummary: 'Offline deterministic sandbox enabled by user',
+      errorMessage: null,
+    });
+  }
+
+  const assetsById = useMemo(() => {
+    const map: Record<string, PulseAsset> = {};
+    for (const a of assets) {
+      map[a.id] = a;
+    }
+    return map;
+  }, [assets]);
+
+  const selectedAsset = useMemo(
+    () => (selectedAssetId ? assetsById[selectedAssetId] ?? assets[0] ?? null : assets[0] ?? null),
+    [selectedAssetId, assetsById, assets]
+  );
+
+  const watchlistAssets = useMemo(
+    () => watchedIds.map((id) => assetsById[id]).filter((x): x is PulseAsset => Boolean(x)),
+    [watchedIds, assetsById]
+  );
+
+  const triggeredAlerts = useMemo(
+    () => evaluatePulseRules(rules, assetsById),
+    [rules, assetsById]
+  );
+
+  const solAsset = assetsById['solana'];
+  const solPriceUsd = solAsset?.priceUsd ?? null;
+
+  const filteredAssets = useMemo(() => {
+    let base = assets;
+    if (activeTab === 'pulse') {
+      base = assets.filter(
+        (a) => a.category === 'solana-movers' || a.category === 'tokenized-stocks'
+      );
+    } else if (activeTab === 'stocks') {
+      base = assets.filter(
+        (a) => a.category === 'tokenized-stocks' || a.category === 'rwa-trending'
+      );
+    } else if (activeTab === 'pools') {
+      base = assets.filter((a) => a.category === 'fresh-pools');
+    }
+
+    if (healthFilter !== 'all') {
+      base = base.filter((a) => a.health.tier === healthFilter);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      base = base.filter(
+        (a) =>
+          a.name.toLowerCase().includes(q) ||
+          a.symbol.toLowerCase().includes(q) ||
+          (a.solanaMint && a.solanaMint.toLowerCase().includes(q))
+      );
+    }
+    return base;
+  }, [assets, activeTab, healthFilter, searchQuery]);
+
+  const leadBrief = useMemo(() => buildDailyLeadBrief(assets), [assets]);
+
+  function handleToggleWatch(asset: PulseAsset) {
+    setWatchedIds((prev) =>
+      prev.includes(asset.id)
+        ? prev.filter((id) => id !== asset.id)
+        : [asset.id, ...prev]
+    );
+  }
+
+  async function handleRunDeepCheck(asset: PulseAsset) {
+    setCheckingMintId(asset.id);
+    setSelectedAssetId(asset.id);
+    setRailTab('health');
+    try {
+      const enriched = await runLiveSolanaTokenCheck(asset, settings);
+      setAssets((prev) =>
+        prev.map((item) => (item.id === asset.id ? enriched : item))
+      );
+    } catch {
+      // keep existing asset metrics visible while surfacing health tab
+    } finally {
+      setCheckingMintId(null);
+    }
+  }
+
+  function handleAddRule(newRule: Omit<PulseRule, 'id' | 'createdAt'>) {
+    const created: PulseRule = {
+      ...newRule,
+      id: `rule_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    setRules((prev) => [created, ...prev]);
+  }
+
+  function handleDeleteRule(ruleId: string) {
+    setRules((prev) => prev.filter((r) => r.id !== ruleId));
+  }
+
+  async function handlePreCheckMint(mintAddress: string): Promise<PulseAsset> {
+    return runLiveSolanaTokenCheck(mintAddress, settings);
+  }
+
+  function handleAddPreCheckToWatch(asset: PulseAsset) {
+    setAssets((prev) => {
+      const exists = prev.some((p) => p.id === asset.id);
+      return exists
+        ? prev.map((p) => (p.id === asset.id ? asset : p))
+        : [asset, ...prev];
+    });
+    setWatchedIds((prev) => (prev.includes(asset.id) ? prev : [asset.id, ...prev]));
+    setSelectedAssetId(asset.id);
+    setRailTab('health');
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FAF9F5] text-[#0F172A]">
+      <HeaderBar
+        provenance={provenance}
+        isRefreshing={isRefreshing}
+        onRefresh={() => loadLiveFeeds()}
+        onOpenShare={() => setShareOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <main className="mx-auto max-w-7xl px-4 py-5 pb-24 sm:px-6 lg:pb-10">
+        {provenance.errorMessage && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEE4E2]/70 p-4 text-sm">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D92D20]" />
+              <div>
+                <div className="font-bold text-[#B42318]">
+                  Live data connection interrupted
+                </div>
+                <p className="mt-0.5 text-xs text-[#7A271A]">
+                  {provenance.errorMessage}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => loadLiveFeeds()}
+                className="rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
+              >
+                Retry Live Sync
+              </button>
+              <button
+                type="button"
+                onClick={handleEnableSandbox}
+                className="rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+              >
+                Open Offline Demo Sandbox
+              </button>
+            </div>
+          </div>
+        )}
+
+        {provenance.mode === 'OFFLINE_SANDBOX' && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FEF3C7]/70 px-4 py-2.5 text-xs">
+            <span className="font-bold text-[#B45309]">
+              DETERMINISTIC SIMULATION ONLY — Showing offline sample data instead of live CoinGecko quotes.
+            </span>
+            <button
+              type="button"
+              onClick={() => loadLiveFeeds()}
+              className="rounded-md bg-[#0F172A] px-3 py-1 font-semibold text-white"
+            >
+              Reconnect Live API
+            </button>
+          </div>
+        )}
+
+        {/* Navigation Pill Strip */}
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <nav
+            aria-label="Primary categories"
+            className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0"
+          >
+            {(
+              [
+                ['pulse', "Today's Pulse"],
+                ['stocks', 'Tokenized Stocks & RWA'],
+                ['pools', 'Fresh Solana Pools'],
+                ['precheck', 'Pre-Check Token'],
+              ] as Array<[FeedTab, string]>
+            ).map(([tabKey, label]) => (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tabKey);
+                  setMobileView('feed');
+                }}
+                className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === tabKey
+                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                    : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {activeTab !== 'precheck' && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 sm:w-56">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#525866]" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search ticker or name"
+                  className="h-9 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-8 text-xs text-[#0F172A] focus:border-[#00A86B] focus:outline-none"
+                />
+              </div>
+
+              <div className="relative flex items-center">
+                <Filter className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#525866]" />
+                <select
+                  value={healthFilter}
+                  onChange={(e) => setHealthFilter(e.target.value as 'all' | HealthTier)}
+                  aria-label="Filter by safety light"
+                  className="h-9 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A]"
+                >
+                  <option value="all">All health</option>
+                  <option value="green">Steady & Liquid</option>
+                  <option value="amber">Watch Closely</option>
+                  <option value="red">Thin or High Risk</option>
+                </select>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Main 2-Column Workspace */}
+        <div className="workspace-grid">
+          <section
+            className={`min-w-0 space-y-4 ${
+              mobileView === 'rail' ? 'hidden lg:block' : 'block'
+            }`}
+          >
+            {activeTab === 'pulse' && (
+              <div className="overflow-hidden rounded-xl border border-[#E5E0D8] bg-[#FFFFFF]">
+                <div className="grid items-center gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_220px]">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Morning Brief</span>
+                    </div>
+                    <h1 className="mt-2.5 text-xl font-extrabold leading-tight tracking-tight text-[#0F172A] sm:text-2xl">
+                      {leadBrief.title}
+                    </h1>
+                    <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-[#525866]">
+                      {leadBrief.deck}
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setShareOpen(true)}
+                        disabled={assets.length === 0}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#00A86B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#008F5B] disabled:opacity-50"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Export Morning Card</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('precheck')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 text-[#00A86B]" />
+                        <span>Pre-Check Any Mint</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="hidden overflow-hidden rounded-xl border border-[#E5E0D8] bg-[#FAF9F5] sm:block">
+                    <img
+                      src="./assets/geckopulse-brief-hero.jpg"
+                      alt="GeckoPulse consumer daily market briefing illustration"
+                      className="h-36 w-full object-cover"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'precheck' ? (
+              <PreCheckTab
+                onLookupMint={handlePreCheckMint}
+                onAddToFeedAndWatch={handleAddPreCheckToWatch}
+              />
+            ) : isRefreshing && assets.length === 0 ? (
+              <div className="space-y-3">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-36 animate-pulse rounded-xl border border-[#E5E0D8] bg-[#FFFFFF]"
+                  />
+                ))}
+              </div>
+            ) : filteredAssets.length === 0 ? (
+              <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-8 text-center">
+                <p className="text-sm font-semibold text-[#0F172A]">
+                  No assets match your current filter.
+                </p>
+                <p className="mt-1 text-xs text-[#525866]">
+                  Clear the search query or switch health filter to see live Solana feeds.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredAssets.map((asset) => (
+                  <PulseCard
+                    key={asset.id}
+                    asset={asset}
+                    isSelected={selectedAsset?.id === asset.id}
+                    isWatched={watchedIds.includes(asset.id)}
+                    isCheckingOnChain={checkingMintId === asset.id}
+                    onSelect={(item) => {
+                      setSelectedAssetId(item.id);
+                      setRailTab('health');
+                    }}
+                    onToggleWatch={handleToggleWatch}
+                    onRunDeepCheck={handleRunDeepCheck}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className={`${mobileView === 'feed' ? 'hidden lg:block' : 'block'}`}>
+            <HealthInspectorRail
+              selectedAsset={selectedAsset}
+              watchlistAssets={watchlistAssets}
+              rules={rules}
+              alerts={triggeredAlerts}
+              solPriceUsd={solPriceUsd}
+              solanaRpcUrl={settings.solanaRpcUrl}
+              activeTab={railTab}
+              onTabChange={setRailTab}
+              onSelectAsset={(asset) => setSelectedAssetId(asset.id)}
+              onRemoveWatch={(id) =>
+                setWatchedIds((prev) => prev.filter((item) => item !== id))
+              }
+              onAddRule={handleAddRule}
+              onDeleteRule={handleDeleteRule}
+              onRunDeepCheck={handleRunDeepCheck}
+              isCheckingOnChain={
+                Boolean(selectedAsset) && checkingMintId === selectedAsset?.id
+              }
+            />
+          </div>
+        </div>
+
+        {/* Mandatory Sponsor Attribution Footer */}
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E0D8] pt-5 text-xs text-[#525866]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-[#0F172A]">Data powered by</span>
+            <a
+              href="https://www.coingecko.com/en/api"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 py-0.5 font-semibold text-[#047857] hover:border-[#00A86B]"
+            >
+              CoinGecko API
+            </a>
+            <span>&amp;</span>
+            <a
+              href="https://www.geckoterminal.com/solana/pools"
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-[#0F172A] hover:underline"
+            >
+              GeckoTerminal
+            </a>
+            <span>· On-chain safety verified via Solana Mainnet RPC</span>
+          </div>
+          <span>
+            Consumer educational digest only — not investment advice.
+          </span>
+        </footer>
+      </main>
+
+      {/* Mobile Bottom Switcher */}
+      <div className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E5E0D8] bg-[#FFFFFF]/95 px-4 py-2 backdrop-blur-sm lg:hidden">
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileView('feed')}
+            className={`rounded-lg py-2 text-xs font-semibold ${
+              mobileView === 'feed'
+                ? 'bg-[#0F172A] text-white'
+                : 'bg-[#F2EFE9] text-[#0F172A]'
+            }`}
+          >
+            Daily Pulse
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRailTab('watchlist');
+              setMobileView('rail');
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold ${
+              mobileView === 'rail' && railTab === 'watchlist'
+                ? 'bg-[#0F172A] text-white'
+                : 'bg-[#F2EFE9] text-[#0F172A]'
+            }`}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+            <span>Watch ({watchlistAssets.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRailTab('health');
+              setMobileView('rail');
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold ${
+              mobileView === 'rail' && railTab === 'health'
+                ? 'bg-[#0F172A] text-white'
+                : 'bg-[#F2EFE9] text-[#0F172A]'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Health Card</span>
+          </button>
+        </div>
+      </div>
+
+      <ShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        leadAsset={selectedAsset ?? assets[0] ?? null}
+        watchlistAssets={watchlistAssets.length > 0 ? watchlistAssets : assets.slice(0, 3)}
+        alerts={triggeredAlerts}
+        isSandbox={provenance.mode === 'OFFLINE_SANDBOX'}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        onSave={(next) => {
+          setSettings(next);
+          loadLiveFeeds(next);
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
+    </div>
+  );
+}
+
+export default App;
