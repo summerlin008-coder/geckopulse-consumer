@@ -24,7 +24,10 @@ fi
 
 FFMPEG_BIN="${FFMPEG_BIN:-$(command -v ffmpeg || true)}"
 if [ -z "$FFMPEG_BIN" ]; then
-  CANDIDATE="$(find "$HOME/.gemini/antigravity/brain" -path "*/demo-recorder/node_modules/ffmpeg-static/ffmpeg" -type f 2>/dev/null | head -n 1 || true)"
+  FFMPEG_BIN="$(node -e "try{console.log(require('ffmpeg-static'))}catch{}" 2>/dev/null || true)"
+fi
+if [ -z "$FFMPEG_BIN" ]; then
+  CANDIDATE="$(find "$HOME/.gemini/antigravity/brain" -name ffmpeg -type f 2>/dev/null | head -n 1 || true)"
   if [ -n "$CANDIDATE" ] && [ -x "$CANDIDATE" ]; then
     FFMPEG_BIN="$CANDIDATE"
   fi
@@ -37,6 +40,7 @@ fi
 
 echo "1/2 Updating web app ambient audio loop -> public/assets/geckopulse-bgm.mp3..."
 "$FFMPEG_BIN" -y -i "$FLOW_BGM" \
+  -vn \
   -af "loudnorm=I=-18:TP=-1.5:LRA=11,afade=t=in:st=0:d=1.0" \
   -c:a libmp3lame -b:a 128k -ar 48000 -ac 2 \
   "$REPO_ROOT/public/assets/geckopulse-bgm.mp3"
@@ -47,19 +51,21 @@ if [ ! -f "$DEMO_MP4" ]; then
 fi
 
 TMP_OUT="${DEMO_MP4%.mp4}.remux.mp4"
-echo "2/2 Remuxing demo soundtrack -> $DEMO_MP4..."
+DUR_SECS="$({ "$FFMPEG_BIN" -i "$DEMO_MP4" 2>&1 || true; } | sed -n 's/.*Duration: \([0-9]*\):\([0-9]*\):\([0-9.]*\).*/\1 \2 \3/p' | head -n 1 | awk '{printf "%.2f", ($1*3600)+($2*60)+$3}')"
+FADE_START="$(awk -v d="$DUR_SECS" 'BEGIN{s=d-3.2; if(s<0)s=0; printf "%.2f", s}')"
+echo "2/2 Remuxing demo soundtrack -> $DEMO_MP4 (duration ~${DUR_SECS}s)..."
 
 if [ -n "$VOICEOVER_WAV" ] && [ -f "$VOICEOVER_WAV" ]; then
   # Clean sidechain ducking using explicit voiceover stem
   "$FFMPEG_BIN" -y -i "$DEMO_MP4" -i "$VOICEOVER_WAV" -stream_loop -1 -i "$FLOW_BGM" \
-    -filter_complex "[2:a]volume=0.14[bgm];[bgm][1:a]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=350[ducked];[1:a][ducked]amix=inputs=2:duration=first:dropout_transition=2,aresample=48000[aout]" \
-    -map 0:v:0 -map "[aout]" -c:v copy -c:a aac -b:a 192k -movflags +faststart -shortest \
+    -filter_complex "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=1.0,asplit=2[vo_sc][vo_mix];[2:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${DUR_SECS},afade=t=in:st=0:d=1.2,afade=t=out:st=${FADE_START}:d=3.0,volume=0.14[bgm];[bgm][vo_sc]sidechaincompress=threshold=0.025:ratio=3.5:attack=40:release=350[ducked];[vo_mix][ducked]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]" \
+    -map 0:v:0 -map "[aout]" -c:v copy -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart \
     "$TMP_OUT"
 else
   # Gentle background bed blend with existing demo audio (preserves narration)
   "$FFMPEG_BIN" -y -i "$DEMO_MP4" -stream_loop -1 -i "$FLOW_BGM" \
-    -filter_complex "[1:a]volume=0.10,afade=t=in:st=0:d=1.5[bgm];[0:a][bgm]amix=inputs=2:duration=first:weights=1.0 0.35,aresample=48000[aout]" \
-    -map 0:v:0 -map "[aout]" -c:v copy -c:a aac -b:a 192k -movflags +faststart -shortest \
+    -filter_complex "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=1.9,asplit=2[vo_sc][vo_mix];[1:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${DUR_SECS},afade=t=in:st=0:d=1.2,afade=t=out:st=${FADE_START}:d=3.0,volume=0.14[bgm];[bgm][vo_sc]sidechaincompress=threshold=0.025:ratio=3.5:attack=40:release=350[ducked];[vo_mix][ducked]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]" \
+    -map 0:v:0 -map "[aout]" -c:v copy -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart \
     "$TMP_OUT"
 fi
 
