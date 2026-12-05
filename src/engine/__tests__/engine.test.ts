@@ -14,6 +14,7 @@ import { evaluateAssetHealth } from '../healthScore';
 import {
   buildDailyLeadBrief,
   buildPlainEnglishStory,
+  formatPlainMovePhrase,
   isConsumerSafeAssetName,
   isDuplicateSolVariant,
   isStableOrWrappedSymbol,
@@ -57,7 +58,7 @@ describe('formatters', () => {
 });
 
 describe('evaluateAssetHealth', () => {
-  it('scores an established liquid Solana token with observed pool and locked mint as Steady & Liquid (green)', () => {
+  it('scores an established liquid Solana token with observed pool and locked mint as Pool: Strong (green)', () => {
     const res = evaluateAssetHealth({
       symbol: 'JUP',
       name: 'Jupiter',
@@ -88,7 +89,8 @@ describe('evaluateAssetHealth', () => {
       },
     });
     expect(res.tier).toBe('green');
-    expect(res.tierLabel).toBe('Steady & Liquid');
+    expect(res.tierLabel).toBe('Pool: Strong');
+    expect(res.scopeNote).toContain('not price stability');
     expect(res.score).toBeGreaterThanOrEqual(85);
     expect(res.hasMeasuredPoolLiquidity).toBe(true);
     expect(res.buySharePct).toBe(54);
@@ -129,7 +131,7 @@ describe('evaluateAssetHealth', () => {
     expect(mintCheck?.summary).toContain('Regulated Issuer');
   });
 
-  it('flags thin brand-new pools with open mint authority as Thin or High Risk (red)', () => {
+  it('flags thin brand-new pools with open mint authority as Pool: Thin / Risk (red)', () => {
     const res = evaluateAssetHealth({
       symbol: 'TINY',
       name: 'Tiny Meme',
@@ -160,13 +162,13 @@ describe('evaluateAssetHealth', () => {
       },
     });
     expect(res.tier).toBe('red');
-    expect(res.tierLabel).toBe('Thin or High Risk');
+    expect(res.tierLabel).toBe('Pool: Thin / Risk');
     expect(res.score).not.toBeNull();
     expect(res.score!).toBeLessThan(46);
   });
 
-  it('never fabricates pool liquidity or composite score from volume when pool depth is null', () => {
-    const res = evaluateAssetHealth({
+  it('keeps tokens without observed pool depth unrated across market-only and RPC-only states', () => {
+    const marketOnly = evaluateAssetHealth({
       symbol: 'LINK',
       name: 'Chainlink',
       category: 'solana-movers',
@@ -183,12 +185,45 @@ describe('evaluateAssetHealth', () => {
       gtScore: null,
       mintSafety: null,
     });
-    const liqCheck = res.checks.find((c) => c.id === 'liquidity');
-    expect(liqCheck?.summary).toBe('Liquidity not measured');
-    expect(res.hasMeasuredPoolLiquidity).toBe(false);
-    expect(res.score).toBeNull();
-    expect(res.tier).toBe('unverified');
-    expect(res.tierLabel).toBe('Market Snapshot');
+    expect(marketOnly.checks.find((c) => c.id === 'liquidity')?.summary).toBe('Liquidity not measured');
+    expect(marketOnly.hasMeasuredPoolLiquidity).toBe(false);
+    expect(marketOnly.score).toBeNull();
+    expect(marketOnly.tier).toBe('unverified');
+    expect(marketOnly.tierLabel).toBe('Liquidity Not Measured');
+
+    const rpcOnly = evaluateAssetHealth({
+      symbol: 'MINTX',
+      name: 'Unpooled Mint',
+      category: 'solana-movers',
+      priceUsd: 1.25,
+      priceChange24hPct: 2.1,
+      volume24hUsd: 100_000,
+      liquidityUsd: null,
+      marketCapUsd: null,
+      poolAgeDays: null,
+      buys24h: null,
+      sells24h: null,
+      top10HoldersPct: null,
+      isHoneypot: false,
+      gtScore: null,
+      mintSafety: {
+        mintAddress: '11111111111111111111111111111111',
+        tokenProgram: 'spl-token',
+        isToken2022: false,
+        mintAuthority: null,
+        freezeAuthority: null,
+        supplyRaw: '1000000',
+        decimals: 6,
+        extensions: [],
+        rpcSlot: 477812000,
+        verifiedOnChain: true,
+        isRegulatedIssuerAsset: false,
+      },
+    });
+    expect(rpcOnly.score).toBeNull();
+    expect(rpcOnly.tier).toBe('unverified');
+    expect(rpcOnly.tierLabel).toBe('RPC Checked • Unmeasured Pool');
+    expect(rpcOnly.checks.find((c) => c.id === 'mint')?.summary).toBe('Supply locked on Solana');
   });
 
   it('caps honeypots immediately into red risk tier', () => {
@@ -215,7 +250,15 @@ describe('evaluateAssetHealth', () => {
 });
 
 describe('storyBrief & watchlistRules', () => {
-  it('generates plain-English Morning Brew style copy free of pro trading jargon and boilerplate', () => {
+  it('formats plain directional phrases without double negatives', () => {
+    expect(formatPlainMovePhrase(-21.04)).toBe('fell 21.04%');
+    expect(formatPlainMovePhrase(-3.4)).toBe('dipped 3.40%');
+    expect(formatPlainMovePhrase(3.21)).toBe('rose 3.21%');
+    expect(formatPlainMovePhrase(11.4)).toBe('rallied 11.40%');
+    expect(formatPlainMovePhrase(0.01)).toBe('was unchanged');
+  });
+
+  it('generates plain-English Morning Brew style copy free of pro trading jargon and double negatives', () => {
     const health = evaluateAssetHealth({
       symbol: 'NVDAx',
       name: 'NVIDIA xStock',
@@ -246,11 +289,11 @@ describe('storyBrief & watchlistRules', () => {
         marketCapUsd: 6_900_000,
         poolAgeDays: 180,
         buySharePct: health.buySharePct,
-        dexName: 'Raydium',
+        dexName: 'Raydium CLMM',
       },
       health
     );
-    expect(story.headline).toContain('NVIDIA xStock');
+    expect(story.headline).toBe('NVIDIA xStock (NVDAX) fell 9.01% to $131.05');
     expect(story.whyMoving).not.toMatch(/slippage|orderbook|TVL|degen|across Solana markets/i);
     expect(story.safetyTakeaway).toContain('$3.30M');
   });
@@ -277,8 +320,9 @@ describe('storyBrief & watchlistRules', () => {
       id: 'jupiter-exchange-solana',
       coingeckoId: 'jupiter-exchange-solana',
       solanaMint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
-      poolAddress: null,
-      dexName: null,
+      poolAddress: 'C8Gr6AUuq9hEdSYJzoEpNcdjpojPZwqG5MtQbeouNNwg',
+      dexName: 'Meteora',
+      poolObservedAt: '2026-12-05T12:00:00Z',
       symbol: 'JUP',
       name: 'Jupiter',
       imageUrl: null,
@@ -312,7 +356,7 @@ describe('storyBrief & watchlistRules', () => {
           marketCapUsd: 900_000_000,
           poolAgeDays: 400,
           buySharePct: health.buySharePct,
-          dexName: null,
+          dexName: 'Meteora',
         },
         health
       ),
@@ -349,7 +393,7 @@ describe('storyBrief & watchlistRules', () => {
     expect(safeParseRules('null', [])).toEqual([]);
     const brief = buildDailyLeadBrief([asset]);
     expect(brief.moverCount).toBe(1);
-    expect(brief.title).toContain('Jupiter climbed +11.40% in 24 hours');
+    expect(brief.title).toContain('Jupiter rallied 11.40% in 24 hours');
   });
 
   it('filters stablecoins, wrapped SOL IDs, and unsafe names out of the daily lead spotlight', () => {
@@ -409,6 +453,7 @@ describe('storyBrief & watchlistRules', () => {
       solanaMint: null,
       poolAddress: null,
       dexName: null,
+      poolObservedAt: null,
       symbol,
       name,
       imageUrl: null,

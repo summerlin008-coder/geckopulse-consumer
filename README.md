@@ -9,11 +9,12 @@ GeckoPulse turns complex on-chain Solana DEX data, Token-2022 tokenized equities
 
 ## Key Consumer Features
 
-1. **Plain-English Daily Pulse Cards**: Translates live CoinGecko market volume, 1h/24h/7d momentum, and GeckoTerminal pool activity into scannable 2-sentence consumer stories ("Why it's moving" + "What to check").
-2. **24/7 Tokenized Stocks & RWA Tracker**: Brings real-world assets and BackedFi `xStocks` (`NVDAx`, `COINx`, `CRCLx`, `TSLAx`, `ANTx`) right beside native Solana assets with Token-2022 awareness.
-3. **Traffic-Light Consumer Health Check (`Pre-Check Token`)**: Paste any Solana mint address (or click any asset card) to get an instant **Steady & Liquid (Green)** / **Watch Closely (Amber)** / **Thin or High Risk (Red)** breakdown across pool cash cushion, pool age, buyer vs. seller balance, holder concentration, and live Solana Mint/Freeze Authorities.
+1. **Plain-English Daily Pulse Cards**: Translates live CoinGecko market volume, 7-day sparklines (explicitly labeled with series return), and GeckoTerminal pool activity into crisp Morning Brew style consumer briefs—zero trading-terminal jargon and zero double negatives.
+2. **24/7 Tokenized Stocks & RWA Tracker (`xStocks`)**: Brings real-world assets and BackedFi `xStocks` (`NVDAx`, `COINx`, `CRCLx`, `TSLAx`, `SPYx`, `AAPLx`, `AMZNx`, `HOODx`) right beside native Solana assets with Token-2022 awareness and measured DEX pool reserves.
+3. **Auditable Pool Health & Mint Check (`Pre-Check`)**: Inspect any Solana mint address (or click any card) for observed DEX pool reserves (`Pool: Strong` / `Pool: Moderate` / `Pool: Thin / Risk`), pool age, buyer vs. seller balance, direct GeckoTerminal pool links, and live Solana Mint/Freeze Authorities. Tokens without measured pool reserves honestly display `Liquidity Not Measured` with no fabricated score.
 4. **1-Tap Watchlist, Pulse Triggers & Wallet Quick Digest**: Save tokens locally, configure plain-English alerts (`+8% 24h jump`, `-5% drop`, or price targets), and check any public Solana wallet balance in live USD.
-5. **1-Click Shareable Morning Card**: Renders a crisp `1080×1350` PNG briefing card in-browser (`Canvas`) or copies a formatted plain-English text brief with mandatory **CoinGecko API** attribution.
+5. **Asset-Bound Shareable Cards (`4:5` Story & `16:9` Wide)**: Export either the Morning Brief or any individual checked mint (`Share Asset Card`) as a high-res PNG (`Download PNG` / `Copy Image`) or plain-English digest with mandatory **CoinGecko API** attribution.
+6. **Optional Ambient Morning Audio**: Built-in Web Audio loop toggle (`HeaderBar` on desktop + `Settings` on mobile/desktop) with one-command Flow Music replacement via `scripts/remux_flow_bgm.sh` (see `docs/MEDIA_STUDIO_SPEC.md`).
 
 ---
 
@@ -34,7 +35,7 @@ GeckoPulse turns complex on-chain Solana DEX data, Token-2022 tokenized equities
 - **Solana Ecosystem Markets** (`/api/v3/coins/markets?category=solana-ecosystem&sparkline=true&price_change_percentage=1h,24h,7d`): Powers live pricing, 7-day sparklines, turnover context, and USD wallet valuation.
 - **Tokenized Stocks & Equities** (`/api/v3/coins/markets?category=xstocks-ecosystem`): Surfaces 24/7 on-chain tracked equities (`NVDAx`, `COINx`, `TSLAx`, `CRCLx`, `ANTx`) alongside native Solana assets.
 - **Coin Platform Resolution** (`/api/v3/coins/{id}`): Resolves canonical `platforms.solana` mint addresses on demand when running a deep safety check on any listed token.
-- **GeckoTerminal On-Chain DEX API** (`/api/v2/networks/solana/trending_pools`, `/tokens/{mint}/info`, `/tokens/{mint}?include=top_pools`): Supplies pool cash depth (`reserve_in_usd`), exact `pool_created_at` age, 24h buyer vs. seller transaction counts, honeypot flags, and top-10 holder spread.
+- **GeckoTerminal On-Chain DEX API** (`/api/v2/networks/solana/tokens/multi/{mints}?include=top_pools`, `/networks/solana/trending_pools`, `/tokens/{mint}/info`, `/tokens/{mint}?include=top_pools`): Supplies observed pool reserves (`reserve_in_usd`), exact `pool_created_at` age, 24h buyer vs. seller transaction counts, honeypot flags, and top-10 holder spread without inferring liquidity from trading volume.
 - **Mandatory Attribution & Honest Error Handling**: Every screen and exported Share Card explicitly credits **Data powered by CoinGecko API** linking to [coingecko.com/en/api](https://www.coingecko.com/en/api). If rate-limited (`HTTP 429`), the UI surfaces the exact reason with a Retry action and never silently fakes live data.
 
 ---

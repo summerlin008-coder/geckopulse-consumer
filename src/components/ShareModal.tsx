@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Download, Image as ImageIcon, X } from 'lucide-react';
-import { formatSignedPct, formatUsd } from '../engine/formatters';
+import { formatCompactUsd, formatSignedPct, formatUsd, shortenAddress } from '../engine/formatters';
 import type { PulseAsset, TriggeredPulseAlert } from '../engine/types';
 import {
   renderMorningPulseCardDataUrl,
   type ShareCardFormat,
+  type ShareCardMode,
 } from '../services/shareCard';
 
 interface ShareModalProps {
@@ -14,6 +15,7 @@ interface ShareModalProps {
   watchlistAssets: PulseAsset[];
   alerts: TriggeredPulseAlert[];
   isSandbox: boolean;
+  mode?: ShareCardMode;
 }
 
 export function ShareModal({
@@ -23,11 +25,13 @@ export function ShareModal({
   watchlistAssets,
   alerts,
   isSandbox,
+  mode = 'brief',
 }: ShareModalProps) {
   const [format, setFormat] = useState<ShareCardFormat>('story');
   const [includeWatchlist, setIncludeWatchlist] = useState(false);
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
 
@@ -40,6 +44,7 @@ export function ShareModal({
     if (!open || !leadAsset) return;
     let cancelled = false;
     setError(null);
+    setCopyNote(null);
     setCopiedText(false);
     setCopiedImage(false);
     renderMorningPulseCardDataUrl({
@@ -49,6 +54,7 @@ export function ShareModal({
       isSandbox,
       format,
       includeWatchlist,
+      mode,
     })
       .then((url) => {
         if (!cancelled) setDataUrl(url);
@@ -61,24 +67,36 @@ export function ShareModal({
     return () => {
       cancelled = true;
     };
-  }, [open, leadAsset, watchlistAssets, alerts, isSandbox, format, includeWatchlist]);
+  }, [open, leadAsset, watchlistAssets, alerts, isSandbox, format, includeWatchlist, mode]);
 
   if (!open) return null;
 
   async function handleCopyTextBrief() {
     if (!leadAsset) return;
-    const watchLines = watchlistAssets
-      .slice(0, 3)
-      .map(
-        (a) =>
-          `• ${a.symbol.toUpperCase()}: ${formatUsd(a.priceUsd)} (${formatSignedPct(a.priceChange24hPct)}) — ${a.health.tierLabel}`
-      )
-      .join('\n');
+    const poolLine =
+      leadAsset.liquidityUsd !== null
+        ? `Observed pool reserves: ${formatCompactUsd(leadAsset.liquidityUsd)}`
+        : 'Pool reserves: Liquidity not measured (score suppressed)';
+
+    const watchLines =
+      mode === 'brief'
+        ? watchlistAssets
+            .slice(0, 3)
+            .map(
+              (a) =>
+                `• ${a.symbol.toUpperCase()}: ${formatUsd(a.priceUsd)} (${formatSignedPct(a.priceChange24hPct)}) — ${a.health.tierLabel}`
+            )
+            .join('\n')
+        : '';
 
     const text = [
-      `GeckoPulse Daily Brief (${new Date().toLocaleDateString('en-US')})`,
-      `${leadAsset.story.headline}`,
-      `${leadAsset.story.whyMoving}${leadAsset.story.safetyTakeaway ? ` ${leadAsset.story.safetyTakeaway}` : ''}`,
+      mode === 'asset'
+        ? `GeckoPulse Asset Check — ${leadAsset.name} (${leadAsset.symbol.toUpperCase()})`
+        : `GeckoPulse Daily Brief (${new Date().toLocaleDateString('en-US')})`,
+      leadAsset.solanaMint ? `Mint: ${shortenAddress(leadAsset.solanaMint)}` : '',
+      `${leadAsset.story.headline} (${formatUsd(leadAsset.priceUsd)})`,
+      `${leadAsset.health.tierLabel}${leadAsset.health.score !== null ? ` (${leadAsset.health.score}/100)` : ''} — ${poolLine}`,
+      leadAsset.health.consumerSummary,
       watchLines ? `\nWatchlist:\n${watchLines}` : '',
       `\nData powered by CoinGecko API & Solana Mainnet RPC`,
     ]
@@ -88,9 +106,10 @@ export function ShareModal({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedText(true);
+      setCopyNote(null);
       setTimeout(() => setCopiedText(false), 2000);
     } catch {
-      // clipboard denied in headless context
+      setCopyNote('Clipboard access blocked — use Download PNG below.');
     }
   }
 
@@ -101,9 +120,10 @@ export function ShareModal({
       const blob = await res.blob();
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setCopiedImage(true);
+      setCopyNote(null);
       setTimeout(() => setCopiedImage(false), 2000);
     } catch {
-      // ignore clipboard permission blocks; Download PNG always works
+      setCopyNote('Clipboard image copy blocked in this browser — click Download PNG instead.');
     }
   }
 
@@ -112,16 +132,18 @@ export function ShareModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/45 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="Share Morning Brief Card"
+      aria-label="Share Pulse Card"
     >
       <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E5E0D8] bg-[#FFFFFF] p-5">
         <div className="flex items-center justify-between gap-2 border-b border-[#E5E0D8] pb-3">
           <div>
             <h2 className="text-base font-extrabold text-[#0F172A]">
-              Shareable Morning Pulse Card
+              {mode === 'asset' && leadAsset
+                ? `Share Asset Check: ${leadAsset.symbol.toUpperCase()}`
+                : 'Shareable Morning Pulse Card'}
             </h2>
             <p className="text-xs text-[#525866]">
-              Export a clean social poster or plain-English digest with CoinGecko attribution.
+              Exports the exact inspected asset, observed state, and CoinGecko attribution.
             </p>
           </div>
           <button
@@ -160,7 +182,7 @@ export function ShareModal({
             </button>
           </div>
 
-          {format === 'story' && watchlistAssets.length > 0 && (
+          {mode === 'brief' && format === 'story' && watchlistAssets.length > 0 && (
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-3 py-1.5 text-xs font-semibold text-[#0F172A]">
               <input
                 type="checkbox"
@@ -179,7 +201,7 @@ export function ShareModal({
           ) : dataUrl ? (
             <img
               src={dataUrl}
-              alt="GeckoPulse shareable daily briefing card"
+              alt="GeckoPulse shareable card"
               className="mx-auto max-h-[50vh] w-auto rounded-xl border border-[#E5E0D8]"
             />
           ) : (
@@ -188,6 +210,10 @@ export function ShareModal({
             </div>
           )}
         </div>
+
+        {copyNote && (
+          <p className="mt-2 text-right text-[11px] font-medium text-[#B45309]">{copyNote}</p>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
           <button
@@ -204,7 +230,7 @@ export function ShareModal({
             className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-3.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9] disabled:opacity-50"
           >
             {copiedText ? <Check className="h-3.5 w-3.5 text-[#00A86B]" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copiedText ? 'Copied Brief' : 'Copy Text Brief'}</span>
+            <span>{copiedText ? 'Copied Brief' : 'Copy Text'}</span>
           </button>
           {supportsImageCopy && dataUrl && (
             <button
@@ -223,7 +249,7 @@ export function ShareModal({
           {dataUrl && (
             <a
               href={dataUrl}
-              download={`geckopulse-${format}-${new Date().toISOString().slice(0, 10)}.png`}
+              download={`geckopulse-${leadAsset?.symbol.toLowerCase() ?? 'brief'}-${format}-${new Date().toISOString().slice(0, 10)}.png`}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#00A86B] px-4 text-xs font-semibold text-white hover:bg-[#008F5B]"
             >
               <Download className="h-3.5 w-3.5" />

@@ -50,7 +50,7 @@ export class ApiRateLimitError extends Error {
   }
 }
 
-const STORAGE_CACHE_KEY = 'geckopulse.liveCache.v3';
+const STORAGE_CACHE_KEY = 'geckopulse.liveCache.v4';
 const STORAGE_CACHE_TTL_MS = 180_000;
 const MEM_CACHE_TTL_MS = 120_000;
 
@@ -182,13 +182,31 @@ interface PoolEnrichment {
   sells24h: number | null;
 }
 
+const DEX_DISPLAY_NAMES: Record<string, string> = {
+  'raydium-clmm': 'Raydium CLMM',
+  raydium: 'Raydium',
+  'meteora-dlmm': 'Meteora DLMM',
+  meteora: 'Meteora',
+  orca: 'Orca',
+  'orca-whirlpool': 'Orca Whirlpool',
+  pumpswap: 'PumpSwap',
+  'pump-fun': 'Pump.fun',
+  fluxbeam: 'FluxBeam',
+};
+
 function formatDexSlug(dexId: string | undefined): string | null {
   if (!dexId) return null;
+  const key = dexId.toLowerCase();
+  if (DEX_DISPLAY_NAMES[key]) return DEX_DISPLAY_NAMES[key];
   const cleaned = dexId.replace(/[-_]+/g, ' ').trim();
   if (!cleaned) return null;
   return cleaned
     .split(' ')
-    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .map((w) => {
+      if (!w) return '';
+      if (/^(clmm|dlmm|amm|dex)$/i.test(w)) return w.toUpperCase();
+      return w[0].toUpperCase() + w.slice(1);
+    })
     .join(' ');
 }
 
@@ -257,6 +275,7 @@ function buildAssetFromCgMarket(
     solanaMint,
     poolAddress,
     dexName,
+    poolObservedAt: enrichment ? nowIso : null,
     symbol: coin.symbol,
     name: coin.name,
     imageUrl: coin.image ?? null,
@@ -368,6 +387,7 @@ function buildAssetsFromGtPools(
       solanaMint: mintAddress,
       poolAddress: attr.address,
       dexName,
+      poolObservedAt: nowIso,
       symbol: rawSymbol,
       name: rawName,
       imageUrl:
@@ -764,6 +784,8 @@ export async function runLiveSolanaTokenCheck(
     solanaMint: mintAddress,
     poolAddress: existingAsset?.poolAddress ?? topPool?.attributes?.address ?? null,
     dexName,
+    poolObservedAt:
+      existingAsset?.poolObservedAt ?? (liquidityUsd !== null ? nowIso : null),
     symbol,
     name,
     imageUrl: existingAsset?.imageUrl ?? gtInfoAttr?.image_url ?? gtTokenAttr?.image_url ?? null,

@@ -86,22 +86,29 @@ export function isConsumerSafeAssetName(name: string, symbol: string): boolean {
   return !UNSAFE_CONSUMER_TOKEN_RE.test(name) && !UNSAFE_CONSUMER_TOKEN_RE.test(symbol);
 }
 
+/**
+ * Single plain-English directional phrase formatter used across both feed cards and posters.
+ * Avoids awkward double negatives like "drops -21.04%" — produces "fell 21.04%", "rose 3.21%", or "was unchanged".
+ */
+export function formatPlainMovePhrase(change24hPct: number): string {
+  const rounded = Math.abs(change24hPct) < 0.05 ? 0 : change24hPct;
+  const absStr = `${Math.abs(rounded).toFixed(2)}%`;
+  if (rounded >= 8) return `rallied ${absStr}`;
+  if (rounded >= 1.5) return `rose ${absStr}`;
+  if (rounded > 0) return `edged up ${absStr}`;
+  if (rounded <= -8) return `fell ${absStr}`;
+  if (rounded <= -1.5) return `dipped ${absStr}`;
+  if (rounded < 0) return `edged down ${absStr}`;
+  return 'was unchanged';
+}
+
 export function buildPlainEnglishStory(
   input: StoryInput,
   health: HealthCheckResult
 ): PlainEnglishStory {
   const ticker = input.symbol.toUpperCase();
   const abs24 = Math.abs(input.priceChange24hPct);
-  const directionVerb =
-    input.priceChange24hPct >= 8
-      ? 'rallies'
-      : input.priceChange24hPct >= 1.5
-        ? 'climbs'
-        : input.priceChange24hPct <= -8
-          ? 'drops'
-          : input.priceChange24hPct <= -1.5
-            ? 'dips'
-            : 'holds steady';
+  const movePhrase = formatPlainMovePhrase(input.priceChange24hPct);
 
   let badgeText = 'Solana Ecosystem';
   if (input.category === 'tokenized-stocks') badgeText = 'Tokenized Stock';
@@ -110,30 +117,30 @@ export function buildPlainEnglishStory(
 
   const headline =
     input.category === 'tokenized-stocks'
-      ? `${input.name} (${ticker}) ${directionVerb} ${formatSignedPct(input.priceChange24hPct)} to ${formatUsd(input.priceUsd)}`
-      : `${ticker} ${directionVerb} ${formatSignedPct(input.priceChange24hPct)} on ${formatCompactUsd(input.volume24hUsd)} 24h volume`;
+      ? `${input.name} (${ticker}) ${movePhrase} to ${formatUsd(input.priceUsd)}`
+      : `${ticker} ${movePhrase} on ${formatCompactUsd(input.volume24hUsd)} 24h volume`;
 
   const sentences: string[] = [];
 
   if (input.category === 'tokenized-stocks') {
     const venueNote =
       input.liquidityUsd !== null
-        ? `with ${formatCompactUsd(input.liquidityUsd)} in its Solana pool`
+        ? `with ${formatCompactUsd(input.liquidityUsd)} in Solana pool reserves`
         : 'on CoinGecko Markets';
     sentences.push(
-      `This 24/7 tokenized equity trades at ${formatUsd(input.priceUsd)}, ${
-        abs24 >= 5 ? 'making a sharp move' : 'trading calmly'
+      `This 24/7 tokenized equity sits at ${formatUsd(input.priceUsd)}, ${
+        abs24 >= 5 ? 'moving briskly' : 'trading calmly'
       } ${venueNote}.`
     );
   } else if (input.category === 'rwa-trending') {
     sentences.push(
-      `Real-world commodity and treasury demand moved ${input.name} ${formatSignedPct(input.priceChange24hPct)} over the past day.`
+      `Real-world commodity and treasury demand moved ${input.name} (${formatSignedPct(input.priceChange24hPct)}) over the past day.`
     );
   } else if (input.category === 'fresh-pools') {
     const ago = formatAgeAgo(input.poolAgeDays);
     const venue = input.dexName ? ` on ${input.dexName}` : ' on Solana';
     sentences.push(
-      `Launched ${ago}${venue}, recording ${formatCompactUsd(input.volume24hUsd)} in 24h swaps against ${formatCompactUsd(input.liquidityUsd)} pool depth.`
+      `Launched ${ago}${venue}, recording ${formatCompactUsd(input.volume24hUsd)} in 24h swaps against ${formatCompactUsd(input.liquidityUsd)} pool reserves.`
     );
   } else {
     const turnover =
@@ -170,11 +177,10 @@ export function buildPlainEnglishStory(
     );
   }
 
-  // Distinct, factual second takeaway — never repeat generic boilerplate
   let safetyTakeaway = '';
   if (health.tier === 'red') {
     const warn = health.checks.find((c) => c.status === 'warn');
-    safetyTakeaway = `Heads up: ${warn?.summary ?? 'thin pool or open mint controls'}.`;
+    safetyTakeaway = `Heads up: ${warn?.summary ?? 'thin reserves or open mint controls'}.`;
   } else if (health.tier === 'amber') {
     const caution = health.checks.find((c) => c.status === 'caution');
     safetyTakeaway = `Watch closely: ${caution?.summary ?? 'moderate risk flags present'}.`;
@@ -184,7 +190,7 @@ export function buildPlainEnglishStory(
       : 'Mint and freeze authorities verified disabled on Solana RPC.';
   } else if (input.liquidityUsd !== null && input.category !== 'fresh-pools') {
     const venue = input.dexName ? `${input.dexName} pool` : 'Top Solana pool';
-    safetyTakeaway = `${venue} holds ${formatCompactUsd(input.liquidityUsd)} in measured depth.`;
+    safetyTakeaway = `${venue} holds ${formatCompactUsd(input.liquidityUsd)} in observed reserves.`;
   } else if (
     input.priceChange7dPct !== null &&
     input.priceChange7dPct !== undefined &&
@@ -219,7 +225,6 @@ export interface DailyLeadBrief {
 export function selectLeadConsumerAsset(assets: PulseAsset[]): PulseAsset | null {
   if (assets.length === 0) return null;
 
-  // Prefer established, consumer-safe, Solana-verifiable non-stablecoin assets with measured pool depth or green/amber status
   const measuredMintPool = assets.filter(
     (a) =>
       a.solanaMint !== null &&
@@ -302,17 +307,11 @@ export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
     (a) => a.category === 'tokenized-stocks' && a.id !== top.id
   );
 
-  const absMove = Math.abs(top.priceChange24hPct).toFixed(2);
-  const title =
-    top.priceChange24hPct <= -0.5
-      ? `${top.name} fell ${absMove}% in 24 hours`
-      : top.priceChange24hPct >= 0.5
-        ? `${top.name} climbed +${absMove}% in 24 hours`
-        : `${top.name} holds steady over 24 hours`;
+  const title = `${top.name} ${formatPlainMovePhrase(top.priceChange24hPct)} in 24 hours`;
 
   const healthClause =
     measuredAssets.length > 0
-      ? `${greenCount} of ${measuredAssets.length} pool-checked tokens pass our steady-liquidity bar.`
+      ? `${greenCount} of ${measuredAssets.length} pool-checked tokens show strong reserves.`
       : `${assets.length} assets tracked across CoinGecko markets.`;
 
   const stockClause = stockAsset
@@ -321,7 +320,7 @@ export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
 
   return {
     title,
-    deck: `Biggest move among featured Solana assets today (${top.symbol.toUpperCase()} at ${formatUsd(top.priceUsd)}). ${healthClause}${stockClause}`,
+    deck: `Biggest 24h move among featured Solana assets today (${top.symbol.toUpperCase()} at ${formatUsd(top.priceUsd)}). ${healthClause}${stockClause}`,
     moodLabel,
     moodTone,
     moverCount: assets.length,

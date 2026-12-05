@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Info,
   Search,
+  Share2,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import { HealthBadge } from './HealthBadge';
 interface PreCheckTabProps {
   onLookupMint: (mintAddress: string) => Promise<PulseAsset>;
   onAddToFeedAndWatch: (asset: PulseAsset) => void;
+  onOpenShareAsset: (asset: PulseAsset) => void;
 }
 
 const PRESET_MINTS = [
@@ -30,7 +32,11 @@ const PRESET_MINTS = [
   { label: 'Raydium (RAY)', mint: '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R' },
 ];
 
-export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabProps) {
+export function PreCheckTab({
+  onLookupMint,
+  onAddToFeedAndWatch,
+  onOpenShareAsset,
+}: PreCheckTabProps) {
   const [mintInput, setMintInput] = useState(PRESET_MINTS[0].mint);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,14 +61,21 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
     }
   }
 
+  const observedTime = result?.poolObservedAt
+    ? new Date(result.poolObservedAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-5">
+      <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-4 sm:p-5">
         <h2 className="text-lg font-extrabold text-[#0F172A]">
           Pre-Check Any Solana Token Before You Trade
         </h2>
         <p className="mt-1 max-w-[68ch] text-sm text-[#525866]">
-          Paste any Solana mint address to inspect observed DEX pool depth, pool age, buyer vs. seller balance, and live Solana Mint and Freeze Authorities in plain English.
+          Paste any Solana mint address to inspect observed DEX pool reserves, pool age, buyer vs. seller balance, and live Solana Mint and Freeze Authorities in plain English.
         </p>
 
         <form
@@ -79,6 +92,7 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
               value={mintInput}
               onChange={(e) => setMintInput(e.target.value)}
               placeholder="Paste Solana token mint address"
+              aria-label="Solana token mint address"
               className="font-mono-num h-11 w-full rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] pr-3 pl-9 text-xs text-[#0F172A] focus:border-[#00A86B] focus:bg-[#FFFFFF] focus:outline-none sm:text-sm"
             />
           </div>
@@ -114,9 +128,9 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
       </div>
 
       {result && (
-        <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-5">
+        <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E0D8] pb-4">
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xl font-extrabold text-[#0F172A]">
                   {result.name} ({result.symbol.toUpperCase()})
@@ -131,9 +145,23 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
                 Mint: {shortenAddress(result.solanaMint)}
                 {result.mintSafety?.isToken2022 ? ' · Token-2022 Program' : ' · SPL Token Program'}
                 {result.mintSafety?.rpcSlot
-                  ? ` · Verified at Slot ${result.mintSafety.rpcSlot.toLocaleString()}`
+                  ? ` · RPC Slot ${result.mintSafety.rpcSlot.toLocaleString()}`
                   : ''}
               </p>
+              {result.poolAddress && (
+                <p className="mt-1 text-xs text-[#525866]">
+                  Pool:{' '}
+                  <a
+                    href={`https://www.geckoterminal.com/solana/pools/${result.poolAddress}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono-num font-semibold text-[#047857] hover:underline"
+                  >
+                    {result.dexName ?? 'Solana DEX'} ({shortenAddress(result.poolAddress)})
+                  </a>
+                  {observedTime ? ` · Observed ${observedTime}` : ''}
+                </p>
+              )}
             </div>
 
             <div className="text-right">
@@ -147,15 +175,18 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
               >
                 {formatSignedPct(result.priceChange24hPct)} (24h) ·{' '}
                 {result.liquidityUsd !== null
-                  ? `Pool ${formatCompactUsd(result.liquidityUsd)}`
-                  : 'Pool depth not measured'}
+                  ? `Reserves ${formatCompactUsd(result.liquidityUsd)}`
+                  : 'Liquidity not measured'}
               </div>
             </div>
           </div>
 
-          <p className="mt-3 text-sm font-medium text-[#0F172A]">
-            {result.health.consumerSummary}
-          </p>
+          <div className="mt-3 rounded-lg bg-[#FAF9F5] p-3">
+            <p className="text-sm font-medium text-[#0F172A]">
+              {result.health.consumerSummary}
+            </p>
+            <p className="mt-1 text-xs text-[#525866]">{result.health.scopeNote}</p>
+          </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {result.health.checks.map((check) => {
@@ -201,14 +232,24 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
             })}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E0D8] pt-4">
-            <button
-              type="button"
-              onClick={() => onAddToFeedAndWatch(result)}
-              className="h-10 rounded-lg bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E293B]"
-            >
-              Add to Watchlist &amp; Inspect
-            </button>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E5E0D8] pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onAddToFeedAndWatch(result)}
+                className="h-10 rounded-lg bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E293B]"
+              >
+                Add to Watchlist &amp; Inspect
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenShareAsset(result)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-4 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+              >
+                <Share2 className="h-3.5 w-3.5 text-[#00A86B]" />
+                <span>Share Asset Card</span>
+              </button>
+            </div>
             {result.solanaMint && (
               <a
                 href={`https://explorer.solana.com/address/${result.solanaMint}`}

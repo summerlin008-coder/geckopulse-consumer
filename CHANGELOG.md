@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.0.0 — Final Cross-Model Adversarial Polish (`GPT-6.2 Astra 96/100 × Gemini 4 Neon 96/100`)
+- Scoped pool health badges honestly (`Pool: Strong`, `Pool: Moderate`, `Pool: Thin / Risk`, `Liquidity Not Measured`, `RPC Checked • Unmeasured Pool`) with explicit `scopeNote` clarifying that pool reserves & mint controls are distinct from price stability.
+- Added auditable pool provenance (`poolAddress` linking directly to GeckoTerminal + `poolObservedAt` timestamp) and unified plain-English move formatting (`formatPlainMovePhrase`, zero double negatives, explicit `Raydium CLMM` / `Meteora DLMM` DEX names).
+- Added **`Share Asset Card`** inside both `Health Card` and `Pre-Check`, binding exported PNGs directly to any inspected mint—including non-lead unmeasured tokens (`Chainlink`, keeping `Liquidity Not Measured` and suppressing numeric rating across feed, inspector, and PNG).
+- Completed mobile `390×844` ergonomics: all 4 category pills fit cleanly, single-row `Search + Sort & filter`, hidden feed controls on mobile `Health Card`, and above-the-fold score + share visibility.
+- Enlarged content-dependent `Story (4:5)` spotlight poster with a 3-column auditable fact grid and clipboard permission fallback notice.
+
 ## v4.0.0 — Cross-Model Round 1 Deep Polish (`GPT-6.2 Astra × Gemini 4 Neon`)
 - Removed synthetic `volume24hUsd * 0.35` liquidity fallback in `healthScore.ts`; assets without measured Solana DEX pool depth now truthfully show `Liquidity not measured` and suppress composite numeric scores (`Market Snapshot`), while batching GeckoTerminal `/tokens/multi` for real observed pool depth across verified Solana & `xStocks` mints.
 - Fixed headline-to-feed disconnect: directional Morning Brief headlines (`"Jupiter fell ... in 24 hours"`), Mood pill (`Broad Pullback` / `Broad Rally` / `Mixed Session`), pinned `Featured Story` card, `Most Traded` / `Biggest Movers` / `Highest Score` sort control, `wrapped-solana` ID deduplication, grammatical `"Launched X ago"` copy, and explicit distinction between global CoinGecko 24h volume and Solana DEX pool depth.

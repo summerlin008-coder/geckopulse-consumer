@@ -132,6 +132,7 @@ export function buildDeterministicSandboxAssets(): PulseAsset[] {
       solanaMint: item.solanaMint,
       poolAddress: null,
       dexName: 'Offline Sandbox',
+      poolObservedAt: item.liquidityUsd !== null ? nowIso : null,
       symbol: item.symbol,
       name: item.name,
       imageUrl: null,

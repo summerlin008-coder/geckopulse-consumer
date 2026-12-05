@@ -51,6 +51,7 @@ export interface HealthCheckResult {
   score: number | null;
   tier: HealthTier;
   tierLabel: string;
+  scopeNote: string;
   consumerSummary: string;
   buySharePct: number | null;
   hasMeasuredPoolLiquidity: boolean;
@@ -70,6 +71,7 @@ export interface PulseAsset {
   solanaMint: string | null;
   poolAddress: string | null;
   dexName: string | null;
+  poolObservedAt: string | null;
   symbol: string;
   name: string;
   imageUrl: string | null;

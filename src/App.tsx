@@ -7,6 +7,7 @@ import {
   Search,
   Share2,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -73,6 +74,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<FeedTab>('pulse');
   const [healthFilter, setHealthFilter] = useState<'all' | HealthTier>('all');
   const [sortBy, setSortBy] = useState<FeedSort>('volume');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<'watchlist' | 'health'>('watchlist');
@@ -102,6 +104,7 @@ export function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [checkingMintId, setCheckingMintId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [shareAssetTarget, setShareAssetTarget] = useState<PulseAsset | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isBgmPlaying, setIsBgmPlaying] = useState(false);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -369,12 +372,25 @@ export function App() {
     }
   }
 
+  function handleOpenMorningBriefShare() {
+    setShareAssetTarget(null);
+    setShareOpen(true);
+  }
+
+  function handleOpenAssetShare(asset: PulseAsset) {
+    setShareAssetTarget(asset);
+    setShareOpen(true);
+  }
+
   const moodPillClass =
     leadBrief.moodTone === 'green'
       ? 'bg-[#DCFCE7] text-[#047857]'
       : leadBrief.moodTone === 'coral'
         ? 'bg-[#FEE4E2] text-[#B42318]'
         : 'bg-[#FEF3C7] text-[#B45309]';
+
+  const activeFilterCount =
+    (sortBy !== 'volume' ? 1 : 0) + (healthFilter !== 'all' ? 1 : 0);
 
   return (
     <div className="min-h-screen bg-[#FAF9F5] text-[#0F172A]">
@@ -386,7 +402,7 @@ export function App() {
         onToggleBgm={() => {
           void handleToggleBgm();
         }}
-        onOpenShare={() => setShareOpen(true)}
+        onOpenShare={handleOpenMorningBriefShare}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
@@ -438,81 +454,109 @@ export function App() {
           </div>
         )}
 
-        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative min-w-0">
-            <nav
-              aria-label="Primary categories"
-              className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-4 sm:gap-2 sm:pr-0"
+        <div className="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <nav
+            aria-label="Primary categories"
+            className="no-scrollbar flex items-center gap-1 overflow-x-auto sm:gap-2"
+          >
+            {(
+              [
+                ['pulse', "Today's Pulse"],
+                ['stocks', 'xStocks'],
+                ['pools', 'Fresh Pools'],
+                ['precheck', 'Pre-Check'],
+              ] as Array<[FeedTab, string]>
+            ).map(([tabKey, label]) => (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tabKey);
+                  setMobileView('feed');
+                }}
+                className={`h-10 shrink-0 rounded-full border px-2.5 text-[11px] font-semibold transition sm:h-9 sm:px-4 sm:text-sm ${
+                  activeTab === tabKey
+                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                    : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Feed-only search, sort & filter: hidden on mobile rail view so Health Card sits high above the fold */}
+          {activeTab !== 'precheck' && (
+            <div
+              className={`${
+                mobileView === 'rail' ? 'hidden lg:flex' : 'flex'
+              } flex-col gap-2 sm:flex-row sm:items-center`}
             >
-              {(
-                [
-                  ['pulse', "Today's Pulse"],
-                  ['stocks', 'Tokenized Stocks'],
-                  ['pools', 'Fresh Pools'],
-                  ['precheck', 'Pre-Check'],
-                ] as Array<[FeedTab, string]>
-              ).map(([tabKey, label]) => (
+              <div className="flex items-center gap-2">
+                <div className="relative min-w-0 flex-1 sm:w-48 sm:flex-none">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#525866]" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search ticker"
+                    className="h-10 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-8 text-xs text-[#0F172A] focus:border-[#00A86B] focus:outline-none sm:h-9"
+                  />
+                </div>
+
+                {/* Single compact Sort & Filter trigger on mobile (<640px) */}
                 <button
-                  key={tabKey}
                   type="button"
-                  onClick={() => {
-                    setActiveTab(tabKey);
-                    setMobileView('feed');
-                  }}
-                  className={`h-10 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition sm:h-9 sm:px-4 sm:text-sm ${
-                    activeTab === tabKey
-                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                      : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
+                  onClick={() => setMobileFilterOpen((v) => !v)}
+                  aria-expanded={mobileFilterOpen}
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold sm:hidden ${
+                    activeFilterCount > 0 || mobileFilterOpen
+                      ? 'border-[#00A86B] bg-[#DCFCE7]/50 text-[#047857]'
+                      : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A]'
                   }`}
                 >
-                  {label}
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>
+                    Sort &amp; filter
+                    {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+                  </span>
                 </button>
-              ))}
-            </nav>
-            <div className="pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-[#FAF9F5] to-transparent sm:hidden" />
-          </div>
-
-          {activeTab !== 'precheck' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[150px] flex-1 sm:w-48 sm:flex-none">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#525866]" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search ticker"
-                  className="h-10 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-8 text-xs text-[#0F172A] focus:border-[#00A86B] focus:outline-none sm:h-9"
-                />
               </div>
 
-              <div className="relative flex items-center">
-                <ArrowUpDown className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#525866]" />
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as FeedSort)}
-                  aria-label="Sort feed"
-                  className="h-10 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A] sm:h-9"
-                >
-                  <option value="volume">Most Traded</option>
-                  <option value="movers">Biggest Movers</option>
-                  <option value="health">Highest Score</option>
-                </select>
-              </div>
+              <div
+                className={`${
+                  mobileFilterOpen ? 'grid grid-cols-2 gap-2' : 'hidden'
+                } sm:flex sm:items-center sm:gap-2`}
+              >
+                <div className="relative flex items-center">
+                  <ArrowUpDown className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#525866]" />
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as FeedSort)}
+                    aria-label="Sort feed"
+                    className="h-10 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A] sm:h-9 sm:w-auto"
+                  >
+                    <option value="volume">Most Traded</option>
+                    <option value="movers">Biggest Movers</option>
+                    <option value="health">Highest Score</option>
+                  </select>
+                </div>
 
-              <div className="relative flex items-center">
-                <Filter className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#525866]" />
-                <select
-                  value={healthFilter}
-                  onChange={(e) => setHealthFilter(e.target.value as 'all' | HealthTier)}
-                  aria-label="Filter by safety light"
-                  className="h-10 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A] sm:h-9"
-                >
-                  <option value="all">All tiers</option>
-                  <option value="green">Steady &amp; Liquid</option>
-                  <option value="amber">Watch Closely</option>
-                  <option value="red">Thin or High Risk</option>
-                  <option value="unverified">Market Snapshot</option>
-                </select>
+                <div className="relative flex items-center">
+                  <Filter className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#525866]" />
+                  <select
+                    value={healthFilter}
+                    onChange={(e) => setHealthFilter(e.target.value as 'all' | HealthTier)}
+                    aria-label="Filter by pool tier"
+                    className="h-10 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A] sm:h-9 sm:w-auto"
+                  >
+                    <option value="all">All tiers</option>
+                    <option value="green">Pool: Strong</option>
+                    <option value="amber">Pool: Moderate</option>
+                    <option value="red">Pool: Thin / Risk</option>
+                    <option value="unverified">Liquidity Not Measured</option>
+                  </select>
+                </div>
               </div>
             </div>
           )}
@@ -545,7 +589,7 @@ export function App() {
                       </span>
                       {leadBrief.measuredCount > 0 && (
                         <span className="font-mono-num rounded-full bg-[#F2EFE9] px-2.5 py-0.5 text-[11px] font-semibold text-[#525866]">
-                          {leadBrief.greenCount}/{leadBrief.measuredCount} pool-checked pass
+                          {leadBrief.greenCount}/{leadBrief.measuredCount} pools strong
                         </span>
                       )}
                     </div>
@@ -559,7 +603,7 @@ export function App() {
                     <div className="mt-4 flex flex-wrap items-center gap-4">
                       <button
                         type="button"
-                        onClick={() => setShareOpen(true)}
+                        onClick={handleOpenMorningBriefShare}
                         disabled={assets.length === 0}
                         className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#00A86B] px-4 text-xs font-semibold text-white hover:bg-[#008F5B] disabled:opacity-50"
                       >
@@ -600,7 +644,7 @@ export function App() {
                       Wall Street stocks tracked on-chain alongside crypto
                     </h2>
                     <p className="mt-1 max-w-[66ch] text-xs leading-relaxed text-[#525866]">
-                      BackedFi xStocks use Solana Token-2022 regulated issuer controls for custody and splits. Observed pool depth comes from GeckoTerminal; tap Check safety to inspect live RPC mint state.
+                      BackedFi xStocks use Solana Token-2022 regulated issuer controls for custody and splits. Observed pool reserves come from GeckoTerminal; tap Check safety to inspect live RPC mint state.
                     </p>
                   </div>
                   <div className="flex items-center gap-4 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-4 py-2.5">
@@ -643,6 +687,7 @@ export function App() {
               <PreCheckTab
                 onLookupMint={handlePreCheckMint}
                 onAddToFeedAndWatch={handleAddPreCheckToWatch}
+                onOpenShareAsset={handleOpenAssetShare}
               />
             ) : isRefreshing && assets.length === 0 ? (
               <div className="space-y-3">
@@ -683,6 +728,7 @@ export function App() {
                       onSelect={(item) => {
                         setSelectedAssetId(item.id);
                         setRailTab('health');
+                        if (window.innerWidth < 1024) setMobileView('rail');
                       }}
                       onToggleWatch={handleToggleWatch}
                       onRunDeepCheck={handleRunDeepCheck}
@@ -697,7 +743,7 @@ export function App() {
                         ? 'Most Traded'
                         : sortBy === 'movers'
                           ? 'Sorted by 24h Move'
-                          : 'Sorted by Pool Health Score'}
+                          : 'Sorted by Pool Score'}
                     </h2>
                     <span className="text-[11px] text-[#525866]">
                       SOL + WSOL grouped
@@ -715,6 +761,7 @@ export function App() {
                     onSelect={(item) => {
                       setSelectedAssetId(item.id);
                       setRailTab('health');
+                      if (window.innerWidth < 1024) setMobileView('rail');
                     }}
                     onToggleWatch={handleToggleWatch}
                     onRunDeepCheck={handleRunDeepCheck}
@@ -743,6 +790,7 @@ export function App() {
               onAddRule={handleAddRule}
               onDeleteRule={handleDeleteRule}
               onRunDeepCheck={handleRunDeepCheck}
+              onOpenShareAsset={handleOpenAssetShare}
               isCheckingOnChain={
                 Boolean(selectedAsset) && checkingMintId === selectedAsset?.id
               }
@@ -824,11 +872,17 @@ export function App() {
 
       <ShareModal
         open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        leadAsset={leadBrief.leadAsset ?? selectedAsset ?? assets[0] ?? null}
+        onClose={() => {
+          setShareOpen(false);
+          setShareAssetTarget(null);
+        }}
+        leadAsset={
+          shareAssetTarget ?? leadBrief.leadAsset ?? selectedAsset ?? assets[0] ?? null
+        }
         watchlistAssets={watchlistAssets.length > 0 ? watchlistAssets : assets.slice(0, 3)}
         alerts={triggeredAlerts}
         isSandbox={provenance.mode === 'OFFLINE_SANDBOX'}
+        mode={shareAssetTarget ? 'asset' : 'brief'}
       />
 
       <SettingsModal

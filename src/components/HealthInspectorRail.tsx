@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Info,
   Plus,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -47,11 +48,12 @@ interface HealthInspectorRailProps {
   onAddRule: (rule: Omit<PulseRule, 'id' | 'createdAt'>) => void;
   onDeleteRule: (ruleId: string) => void;
   onRunDeepCheck: (asset: PulseAsset) => void;
+  onOpenShareAsset: (asset: PulseAsset) => void;
   isCheckingOnChain: boolean;
 }
 
 function ScoreRing({ score, tier }: { score: number | null; tier: HealthTier }) {
-  const size = 48;
+  const size = 46;
   const stroke = 4.5;
   const radius = (size - stroke) / 2;
   const circ = 2 * Math.PI * radius;
@@ -67,7 +69,7 @@ function ScoreRing({ score, tier }: { score: number | null; tier: HealthTier }) 
           : '#94A3B8';
 
   return (
-    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+    <div className="relative flex h-[46px] w-[46px] shrink-0 items-center justify-center">
       <svg width={size} height={size} className="-rotate-90">
         <circle
           cx={size / 2}
@@ -114,6 +116,7 @@ export function HealthInspectorRail({
   onAddRule,
   onDeleteRule,
   onRunDeepCheck,
+  onOpenShareAsset,
   isCheckingOnChain,
 }: HealthInspectorRailProps) {
   const [ruleAssetId, setRuleAssetId] = useState<string>('');
@@ -175,6 +178,12 @@ export function HealthInspectorRail({
   }
 
   const isSelectedWatched = selectedAsset ? watchedIds.includes(selectedAsset.id) : false;
+  const observedClock = selectedAsset?.poolObservedAt
+    ? new Date(selectedAsset.poolObservedAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   return (
     <aside className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-4 lg:sticky lg:top-[72px]">
@@ -442,8 +451,8 @@ export function HealthInspectorRail({
           </div>
         </div>
       ) : selectedAsset ? (
-        <div className="mt-4 space-y-3.5">
-          <div className="flex items-start justify-between gap-2.5">
+        <div className="mt-3.5 space-y-3">
+          <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <ScoreRing score={selectedAsset.health.score} tier={selectedAsset.health.tier} />
               <div className="min-w-0">
@@ -456,11 +465,18 @@ export function HealthInspectorRail({
                 </p>
               </div>
             </div>
+          </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <HealthBadge
+              tier={selectedAsset.health.tier}
+              label={selectedAsset.health.tierLabel}
+              score={selectedAsset.health.score}
+            />
             <button
               type="button"
               onClick={() => onToggleWatch(selectedAsset)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
+              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
                 isSelectedWatched
                   ? 'border-[#00A86B] bg-[#DCFCE7]/60 text-[#047857]'
                   : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F2EFE9]'
@@ -478,34 +494,53 @@ export function HealthInspectorRail({
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => onOpenShareAsset(selectedAsset)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+            >
+              <Share2 className="h-3.5 w-3.5 text-[#00A86B]" />
+              <span>Share Asset Card</span>
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <HealthBadge
-              tier={selectedAsset.health.tier}
-              label={selectedAsset.health.tierLabel}
-              score={selectedAsset.health.score}
-            />
-            {selectedAsset.mintSafety?.rpcSlot && (
-              <span className="font-mono-num text-[11px] text-[#525866]">
-                RPC Slot {selectedAsset.mintSafety.rpcSlot.toLocaleString()}
+          <div className="rounded-lg bg-[#FAF9F5] p-2.5 text-xs leading-relaxed text-[#0F172A]">
+            <p>{selectedAsset.health.consumerSummary}</p>
+            <p className="mt-1 text-[11px] text-[#525866]">
+              {selectedAsset.health.scopeNote}
+            </p>
+          </div>
+
+          {selectedAsset.poolAddress && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E0D8] px-3 py-2 text-[11px] text-[#525866]">
+              <span>
+                Pool:{' '}
+                <strong className="text-[#0F172A]">
+                  {selectedAsset.dexName ?? 'Solana DEX'}
+                </strong>{' '}
+                {observedClock ? `· Observed ${observedClock}` : ''}
               </span>
-            )}
-          </div>
-
-          <p className="rounded-lg bg-[#FAF9F5] p-2.5 text-xs leading-relaxed text-[#0F172A]">
-            {selectedAsset.health.consumerSummary}
-          </p>
+              <a
+                href={`https://www.geckoterminal.com/solana/pools/${selectedAsset.poolAddress}`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono-num inline-flex items-center gap-1 font-semibold text-[#047857] hover:underline"
+              >
+                <span>{shortenAddress(selectedAsset.poolAddress)}</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
 
           {selectedAsset.health.buySharePct !== null && (
-            <div className="rounded-lg border border-[#E5E0D8] p-3">
+            <div className="rounded-lg border border-[#E5E0D8] p-2.5">
               <div className="flex items-center justify-between text-xs font-semibold text-[#0F172A]">
                 <span>Buyers vs. Sellers (24h)</span>
                 <span className="font-mono-num text-[#525866]">
                   {selectedAsset.health.buySharePct}% / {100 - selectedAsset.health.buySharePct}%
                 </span>
               </div>
-              <div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-[#FEE4E2]">
+              <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-[#FEE4E2]">
                 <div
                   className="bg-[#00A86B] transition-all"
                   style={{ width: `${selectedAsset.health.buySharePct}%` }}

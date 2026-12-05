@@ -10,61 +10,64 @@ function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+const SCOPE_NOTE =
+  'Pool health reflects observed DEX reserves, pool age, order balance, and mint controls—not price stability.';
+
 export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult {
   const hasMeasuredPoolLiquidity =
     input.liquidityUsd !== null && Number.isFinite(input.liquidityUsd);
   const hasRpcCheck = Boolean(input.mintSafety?.verifiedOnChain);
   const hasScoreableInputs =
-    hasMeasuredPoolLiquidity || input.isHoneypot === true || hasRpcCheck;
+    hasMeasuredPoolLiquidity || input.isHoneypot === true;
 
   let score = 100;
   let forceRed = false;
   const checks: HealthCheckItem[] = [];
 
-  // 1. Observed DEX Pool Cash Cushion (never inferred from trading volume)
+  // 1. Observed DEX Pool Reserves (never inferred from trading volume)
   if (!hasMeasuredPoolLiquidity) {
     checks.push({
       id: 'liquidity',
-      label: 'Solana pool depth',
+      label: 'Observed pool reserves',
       sourceKind: 'market',
       status: 'info',
       summary: 'Liquidity not measured',
       detail:
         input.volume24hUsd > 0
-          ? `CoinGecko global 24h turnover is ${formatCompactUsd(input.volume24hUsd)}. Run Check safety to measure live Solana DEX pool depth.`
-          : 'Live Solana DEX pool reserves have not been sampled for this asset yet.',
+          ? `CoinGecko global 24h turnover is ${formatCompactUsd(input.volume24hUsd)}. Run Check safety to query Solana DEX reserves.`
+          : 'No Solana DEX pool reserve sample available for this token yet.',
     });
   } else {
-    const poolCash = input.liquidityUsd as number;
-    if (poolCash < 25_000) {
+    const reserves = input.liquidityUsd as number;
+    if (reserves < 25_000) {
       score -= 38;
       forceRed = true;
       checks.push({
         id: 'liquidity',
-        label: 'Solana pool depth',
+        label: 'Observed pool reserves',
         sourceKind: 'pool',
         status: 'warn',
-        summary: `Thin pool (${formatCompactUsd(poolCash)})`,
-        detail: 'Even a $500 trade could noticeably move the price in this pool.',
+        summary: `Thin reserves (${formatCompactUsd(reserves)})`,
+        detail: 'Low pool reserves; even modest swaps can shift price sharply.',
       });
-    } else if (poolCash < 200_000) {
+    } else if (reserves < 200_000) {
       score -= 16;
       checks.push({
         id: 'liquidity',
-        label: 'Solana pool depth',
+        label: 'Observed pool reserves',
         sourceKind: 'pool',
         status: 'caution',
-        summary: `Moderate pool (${formatCompactUsd(poolCash)})`,
-        detail: 'Supports small everyday swaps, while large orders can still move price.',
+        summary: `Moderate reserves (${formatCompactUsd(reserves)})`,
+        detail: 'Supports small everyday swaps; larger trades can still move pool price.',
       });
     } else {
       checks.push({
         id: 'liquidity',
-        label: 'Solana pool depth',
+        label: 'Observed pool reserves',
         sourceKind: 'pool',
         status: 'pass',
-        summary: `Healthy pool (${formatCompactUsd(poolCash)})`,
-        detail: 'Observed Solana DEX reserves support smooth everyday swaps.',
+        summary: `Strong reserves (${formatCompactUsd(reserves)})`,
+        detail: 'Observed GeckoTerminal pool reserves (not a guarantee of zero slippage on oversized orders).',
       });
     }
   }
@@ -109,7 +112,7 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
       sourceKind: 'market',
       status: 'info',
       summary: 'Listed market asset',
-      detail: 'Tracked via CoinGecko Markets; pool creation timestamp not yet sampled.',
+      detail: 'Tracked via CoinGecko Markets; pool creation date not yet sampled.',
     });
   }
 
@@ -157,7 +160,7 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
     }
   }
 
-  // 4. Daily Volatility Check
+  // 4. Daily Price Swing (separate from pool reserves)
   const absChange = Math.abs(input.priceChange24hPct);
   if (absChange > 35) {
     score -= 22;
@@ -167,7 +170,7 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
       sourceKind: 'market',
       status: 'warn',
       summary: `Sharp move (${formatSignedPct(input.priceChange24hPct)})`,
-      detail: 'Swinging over 35% in 24 hours — expect fast, unpredictable moves.',
+      detail: 'Swinging over 35% in 24 hours — expect fast, unpredictable price moves.',
     });
   } else if (absChange > 15) {
     score -= 10;
@@ -177,7 +180,7 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
       sourceKind: 'market',
       status: 'caution',
       summary: `Active swing (${formatSignedPct(input.priceChange24hPct)})`,
-      detail: 'Moving faster than usual today; verify depth before acting.',
+      detail: 'Price is moving faster than usual today even if pool reserves are deep.',
     });
   } else {
     checks.push({
@@ -186,7 +189,7 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
       sourceKind: 'market',
       status: 'pass',
       summary: `Measured pace (${formatSignedPct(input.priceChange24hPct)})`,
-      detail: 'Today’s movement sits within an everyday range.',
+      detail: 'Today’s price movement sits within a calm everyday range.',
     });
   }
 
@@ -202,7 +205,7 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
       summary: 'Sell restriction flagged',
       detail: 'On-chain token checks indicate buyers may not be able to sell freely.',
     });
-  } else if (input.mintSafety?.verifiedOnChain) {
+  } else if (hasRpcCheck && input.mintSafety) {
     const isRegulated =
       input.mintSafety.isRegulatedIssuerAsset || input.category === 'tokenized-stocks';
     if (isRegulated) {
@@ -282,27 +285,16 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
     }
   }
 
-  // Suppress composite score when required pool/on-chain inputs are absent
+  // Suppress composite score whenever observed pool liquidity is absent (unless honeypot flagged)
   if (!hasScoreableInputs) {
     return {
       score: null,
       tier: 'unverified',
-      tierLabel: 'Market Snapshot',
-      consumerSummary: `${input.symbol.toUpperCase()} has live CoinGecko market quotes, while Solana DEX pool depth and RPC mint checks have not been measured yet.`,
-      buySharePct,
-      hasMeasuredPoolLiquidity: false,
-      checks,
-    };
-  }
-
-  if (!hasMeasuredPoolLiquidity && hasRpcCheck && !forceRed) {
-    // RPC verified mint, but no DEX pool liquidity figure was found:
-    // Surface RPC result transparently while suppressing composite pool-health score.
-    return {
-      score: null,
-      tier: 'unverified',
-      tierLabel: 'RPC Checked • Pool Pending',
-      consumerSummary: `Solana RPC inspected ${input.symbol.toUpperCase()} mint controls, while DEX pool depth could not be measured right now.`,
+      tierLabel: hasRpcCheck ? 'RPC Checked • Unmeasured Pool' : 'Liquidity Not Measured',
+      scopeNote: SCOPE_NOTE,
+      consumerSummary: hasRpcCheck
+        ? `Solana RPC inspected ${input.symbol.toUpperCase()} mint controls, while DEX pool reserves could not be measured—so no composite score is assigned.`
+        : `${input.symbol.toUpperCase()} has live CoinGecko market quotes, while Solana pool reserves are unmeasured—no rating assigned.`,
       buySharePct,
       hasMeasuredPoolLiquidity: false,
       checks,
@@ -321,22 +313,23 @@ export function evaluateAssetHealth(input: HealthCheckInput): HealthCheckResult 
 
   const tierLabel =
     tier === 'green'
-      ? 'Steady & Liquid'
+      ? 'Pool: Strong'
       : tier === 'amber'
-        ? 'Watch Closely'
-        : 'Thin or High Risk';
+        ? 'Pool: Moderate'
+        : 'Pool: Thin / Risk';
 
   const consumerSummary =
     tier === 'green'
-      ? `${input.symbol.toUpperCase()} shows deep observed pool liquidity and healthy trading balance.`
+      ? `${input.symbol.toUpperCase()} shows strong observed pool reserves and healthy trading balance (independent of 24h price swings).`
       : tier === 'amber'
-        ? `${input.symbol.toUpperCase()} is active today, with at least one caution factor to review first.`
+        ? `${input.symbol.toUpperCase()} has moderate pool reserves or a caution signal to review before swapping.`
         : `${input.symbol.toUpperCase()} shows thin observed pool reserves, new-pool risk, or open mint controls.`;
 
   return {
     score: finalScore,
     tier,
     tierLabel,
+    scopeNote: SCOPE_NOTE,
     consumerSummary,
     buySharePct,
     hasMeasuredPoolLiquidity,
