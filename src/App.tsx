@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bookmark,
@@ -99,6 +99,17 @@ export function App() {
   const [checkingMintId, setCheckingMintId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isBgmPlaying, setIsBgmPlaying] = useState(false);
+  const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (bgmAudioRef.current) {
+        bgmAudioRef.current.pause();
+        bgmAudioRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchedIds));
@@ -295,12 +306,42 @@ export function App() {
     setRailTab('health');
   }
 
+  async function handleToggleBgm() {
+    if (!bgmAudioRef.current) {
+      const audio = new Audio('./assets/geckopulse-bgm.mp3');
+      audio.loop = true;
+      audio.volume = 0.28;
+      audio.addEventListener('pause', () => setIsBgmPlaying(false));
+      audio.addEventListener('play', () => setIsBgmPlaying(true));
+      audio.addEventListener('ended', () => setIsBgmPlaying(false));
+      bgmAudioRef.current = audio;
+    }
+
+    const audio = bgmAudioRef.current;
+    if (!audio.paused) {
+      audio.pause();
+      setIsBgmPlaying(false);
+      return;
+    }
+
+    try {
+      await audio.play();
+      setIsBgmPlaying(true);
+    } catch {
+      setIsBgmPlaying(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#FAF9F5] text-[#0F172A]">
       <HeaderBar
         provenance={provenance}
         isRefreshing={isRefreshing}
+        isBgmPlaying={isBgmPlaying}
         onRefresh={() => loadLiveFeeds(undefined, true)}
+        onToggleBgm={() => {
+          void handleToggleBgm();
+        }}
         onOpenShare={() => setShareOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />

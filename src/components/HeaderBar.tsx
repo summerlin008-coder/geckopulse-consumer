@@ -1,10 +1,12 @@
-import { RefreshCw, Share2, SlidersHorizontal } from 'lucide-react';
+import { RefreshCw, Share2, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import type { DataProvenanceState } from '../engine/types';
 
 interface HeaderBarProps {
   provenance: DataProvenanceState;
   isRefreshing: boolean;
+  isBgmPlaying: boolean;
   onRefresh: () => void;
+  onToggleBgm: () => void;
   onOpenShare: () => void;
   onOpenSettings: () => void;
 }
@@ -12,7 +14,9 @@ interface HeaderBarProps {
 export function HeaderBar({
   provenance,
   isRefreshing,
+  isBgmPlaying,
   onRefresh,
+  onToggleBgm,
   onOpenShare,
   onOpenSettings,
 }: HeaderBarProps) {
@@ -87,6 +91,25 @@ export function HeaderBar({
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F2EFE9] sm:hidden"
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleBgm}
+            aria-label={isBgmPlaying ? 'Pause ambient background music' : 'Play ambient background music'}
+            aria-pressed={isBgmPlaying}
+            title={isBgmPlaying ? 'Pause ambient BGM' : 'Play ambient BGM (Google Flow Music)'}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+              isBgmPlaying
+                ? 'border-[#BBF7D0] bg-[#DCFCE7] text-[#047857] hover:bg-[#BBF7D0]/60'
+                : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
+            }`}
+          >
+            {isBgmPlaying ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4" />
+            )}
           </button>
 
           <button
