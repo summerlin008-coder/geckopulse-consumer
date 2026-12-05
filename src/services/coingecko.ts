@@ -1,6 +1,10 @@
 import { calculatePoolAgeDays } from '../engine/formatters';
 import { evaluateAssetHealth } from '../engine/healthScore';
-import { buildPlainEnglishStory } from '../engine/storyBrief';
+import {
+  buildPlainEnglishStory,
+  isConsumerSafeAssetName,
+  isStableOrWrappedSymbol,
+} from '../engine/storyBrief';
 import type { AssetCategory, PulseAsset, SolanaMintSafety } from '../engine/types';
 import { DEFAULT_SOLANA_RPC_URL, fetchSolanaMintSafety } from './solanaRpc';
 
@@ -9,23 +13,21 @@ const CG_BASE =
 const GT_BASE =
   import.meta.env.VITE_GECKOTERMINAL_API_BASE || 'https://api.geckoterminal.com/api/v2';
 
-// Well-known Solana mints mapped cleanly for instant 1-tap on-chain verification
 export const KNOWN_SOLANA_MINTS: Record<string, string> = {
   solana: 'So11111111111111111111111111111111111111112',
   'jupiter-exchange-solana': 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
   bonk: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
-  'raydium': '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R',
+  raydium: '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R',
   'jito-governance-token': 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
   'pyth-network': 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3',
   'render-token': 'rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof',
   'pudgy-penguins': '2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv',
-  'dogwifcoin': 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+  dogwifcoin: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
   'official-trump': '6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN',
   'nvidia-xstock': 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh',
   'tesla-xstock': 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB',
   'coinbase-xstock': 'Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu',
   'circle-xstock': 'XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1',
-  'anthropic-xstock': 'Xsu8L4h7p8H2c7tW4A4aN2XJm8jV1L4c3G2kJ4zH8nQx',
 };
 
 export interface ApiSettings {
@@ -42,19 +44,24 @@ export class ApiRateLimitError extends Error {
   }
 }
 
+const STORAGE_CACHE_KEY = 'geckopulse.liveCache.v2';
+const STORAGE_CACHE_TTL_MS = 180_000;
+const MEM_CACHE_TTL_MS = 120_000;
+
 interface CacheEntry<T> {
   expiresAt: number;
   data: T;
 }
 
 const memCache = new Map<string, CacheEntry<unknown>>();
-const CACHE_TTL_MS = 90_000;
 
-async function fetchJson<T>(url: string, settings?: ApiSettings): Promise<T> {
+async function fetchJson<T>(url: string, settings?: ApiSettings, forceFresh = false): Promise<T> {
   const cacheKey = `${url}:${settings?.coingeckoTier ?? 'public'}`;
-  const cached = memCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data as T;
+  if (!forceFresh) {
+    const cached = memCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
+    }
   }
 
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -80,7 +87,7 @@ async function fetchJson<T>(url: string, settings?: ApiSettings): Promise<T> {
     throw new Error(`API request failed (HTTP ${res.status}) for ${new URL(finalUrl).pathname}`);
   }
   const data = (await res.json()) as T;
-  memCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, data });
+  memCache.set(cacheKey, { expiresAt: Date.now() + MEM_CACHE_TTL_MS, data });
   return data;
 }
 
@@ -97,20 +104,6 @@ interface CgMarketCoin {
   price_change_percentage_7d_in_currency?: number | null;
   sparkline_in_7d?: { price?: number[] };
   last_updated?: string;
-}
-
-interface CgTrendingResponse {
-  rwas?: Array<{
-    id: string;
-    name: string;
-    symbol: string;
-    thumb?: string;
-    data?: {
-      spot_price?: number;
-      benchmark_price?: number;
-      price_change_percentage_24h?: number;
-    };
-  }>;
 }
 
 interface GtPoolItem {
@@ -241,7 +234,8 @@ function buildAssetsFromGtPools(
     includedMap.set(item.id, item);
   }
 
-  return (payload.data ?? []).slice(0, 12).map((pool) => {
+  const results: PulseAsset[] = [];
+  for (const pool of payload.data ?? []) {
     const attr = pool.attributes;
     const baseTokenId = pool.relationships?.base_token?.data?.id ?? '';
     const dexId = pool.relationships?.dex?.data?.id ?? '';
@@ -255,6 +249,10 @@ function buildAssetsFromGtPools(
       tokenItem?.attributes?.symbol ??
       (attr.name.split('/')[0] || 'TOKEN').trim();
     const rawName = tokenItem?.attributes?.name ?? attr.name;
+
+    if (!isConsumerSafeAssetName(rawName, rawSymbol)) {
+      continue;
+    }
 
     const priceUsd = Number(attr.base_token_price_usd ?? 0) || 0;
     const liquidityUsd = Number(attr.reserve_in_usd ?? 0) || 0;
@@ -303,7 +301,7 @@ function buildAssetsFromGtPools(
       health
     );
 
-    return {
+    results.push({
       id: `gt_${pool.attributes.address}`,
       coingeckoId: tokenItem?.attributes?.coingecko_coin_id ?? null,
       solanaMint: mintAddress,
@@ -335,44 +333,86 @@ function buildAssetsFromGtPools(
       story,
       sourceLabel: 'GeckoTerminal Onchain',
       updatedAt: nowIso,
-    };
-  });
+    });
+    if (results.length >= 16) break;
+  }
+
+  return results;
 }
 
-export async function fetchAllLivePulseFeeds(settings?: ApiSettings): Promise<{
+export interface LiveFeedBundle {
   assets: PulseAsset[];
   syncedAt: string;
-}> {
+  poolsWarning: string | null;
+}
+
+export async function fetchAllLivePulseFeeds(
+  settings?: ApiSettings,
+  forceFresh = false
+): Promise<LiveFeedBundle> {
+  // Check localStorage recent live snapshot (preserves true original timestamp)
+  if (!forceFresh && !settings?.coingeckoApiKey) {
+    try {
+      const raw = localStorage.getItem(STORAGE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          expiresAt: number;
+          bundle: LiveFeedBundle;
+        };
+        if (parsed.expiresAt > Date.now() && parsed.bundle?.assets?.length > 0) {
+          return parsed.bundle;
+        }
+      }
+    } catch {
+      // ignore corrupt cache
+    }
+  }
+
   const nowIso = new Date().toISOString();
 
-  const [solanaMarkets, xstocksMarkets, trendingPools] = await Promise.all([
+  // Keep CoinGecko calls compact (2 calls) to avoid triggering 429 on public keyless tier
+  const [solanaMarkets, xstocksMarkets] = await Promise.all([
     fetchJson<CgMarketCoin[]>(
-      `${CG_BASE}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=14&page=1&sparkline=true&price_change_percentage=1h,24h,7d`,
-      settings
+      `${CG_BASE}/coins/markets?vs_currency=usd&category=solana-ecosystem&order=volume_desc&per_page=25&page=1&sparkline=true&price_change_percentage=1h,24h,7d`,
+      settings,
+      forceFresh
     ),
     fetchJson<CgMarketCoin[]>(
-      `${CG_BASE}/coins/markets?vs_currency=usd&category=xstocks-ecosystem&order=volume_desc&per_page=8&page=1&sparkline=true&price_change_percentage=1h,24h,7d`,
-      settings
+      `${CG_BASE}/coins/markets?vs_currency=usd&category=xstocks-ecosystem&order=volume_desc&per_page=10&page=1&sparkline=true&price_change_percentage=1h,24h,7d`,
+      settings,
+      forceFresh
     ).catch(() => [] as CgMarketCoin[]),
-    fetchJson<GtPoolsResponse>(
-      `${GT_BASE}/networks/solana/trending_pools?include=base_token,quote_token,dex`
-    ).catch(() => ({ data: [], included: [] } as GtPoolsResponse)),
   ]);
 
-  // Also fetch trending RWAs and new pools in a lightweight second wave (non-fatal if rate-limited)
-  const [trendingRwas, newPools] = await Promise.all([
-    fetchJson<CgTrendingResponse>(`${CG_BASE}/search/trending`, settings).catch(
-      () => ({ rwas: [] } as CgTrendingResponse)
-    ),
-    fetchJson<GtPoolsResponse>(
-      `${GT_BASE}/networks/solana/new_pools?include=base_token,quote_token,dex`
-    ).catch(() => ({ data: [], included: [] } as GtPoolsResponse)),
-  ]);
+  // Single GeckoTerminal pools request (trending_pools already mixes fresh & active pools)
+  let poolsWarning: string | null = null;
+  let trendingPools: GtPoolsResponse = { data: [], included: [] };
+  try {
+    trendingPools = await fetchJson<GtPoolsResponse>(
+      `${GT_BASE}/networks/solana/trending_pools?include=base_token,quote_token,dex`,
+      undefined,
+      forceFresh
+    );
+  } catch (err) {
+    poolsWarning =
+      err instanceof ApiRateLimitError
+        ? 'GeckoTerminal DEX pools temporarily rate-limited; CoinGecko markets & Solana RPC remain live.'
+        : 'On-chain DEX pools unavailable right now; CoinGecko markets remain live.';
+  }
 
   const assets: PulseAsset[] = [];
   const seenIds = new Set<string>();
 
+  // Prioritize active non-stablecoin Solana ecosystem movers first, then append stablecoins at end
+  const primarySolana: CgMarketCoin[] = [];
+  const secondaryStable: CgMarketCoin[] = [];
   for (const coin of solanaMarkets) {
+    if (!isConsumerSafeAssetName(coin.name, coin.symbol)) continue;
+    if (isStableOrWrappedSymbol(coin.symbol)) secondaryStable.push(coin);
+    else primarySolana.push(coin);
+  }
+
+  for (const coin of [...primarySolana, ...secondaryStable]) {
     if (seenIds.has(coin.id)) continue;
     seenIds.add(coin.id);
     assets.push(buildAssetFromCgMarket(coin, 'solana-movers', nowIso));
@@ -384,77 +424,6 @@ export async function fetchAllLivePulseFeeds(settings?: ApiSettings): Promise<{
     assets.push(buildAssetFromCgMarket(stock, 'tokenized-stocks', nowIso));
   }
 
-  for (const rwa of (trendingRwas.rwas ?? []).slice(0, 4)) {
-    const id = `rwa_${rwa.id}`;
-    if (seenIds.has(id)) continue;
-    seenIds.add(id);
-    const priceUsd = rwa.data?.spot_price ?? rwa.data?.benchmark_price ?? 0;
-    const ch24 = rwa.data?.price_change_percentage_24h ?? 0;
-    const health = evaluateAssetHealth({
-      symbol: rwa.symbol,
-      name: rwa.name,
-      category: 'rwa-trending',
-      priceUsd,
-      priceChange24hPct: ch24,
-      volume24hUsd: 2_500_000,
-      liquidityUsd: null,
-      marketCapUsd: null,
-      poolAgeDays: 365,
-      buys24h: null,
-      sells24h: null,
-      top10HoldersPct: null,
-      isHoneypot: false,
-      gtScore: null,
-      mintSafety: null,
-    });
-    assets.push({
-      id,
-      coingeckoId: rwa.id,
-      solanaMint: null,
-      poolAddress: null,
-      dexName: null,
-      symbol: rwa.symbol,
-      name: rwa.name,
-      imageUrl: rwa.thumb ?? null,
-      category: 'rwa-trending',
-      priceUsd,
-      priceChange1hPct: null,
-      priceChange24hPct: ch24,
-      priceChange7dPct: null,
-      volume24hUsd: 2_500_000,
-      liquidityUsd: null,
-      marketCapUsd: null,
-      poolAgeDays: null,
-      buys24h: null,
-      sells24h: null,
-      top10HoldersPct: null,
-      isHoneypot: false,
-      gtScore: null,
-      sparkline7d: [],
-      mintSafety: null,
-      health,
-      story: buildPlainEnglishStory(
-        {
-          symbol: rwa.symbol,
-          name: rwa.name,
-          category: 'rwa-trending',
-          priceUsd,
-          priceChange1hPct: null,
-          priceChange24hPct: ch24,
-          volume24hUsd: 2_500_000,
-          liquidityUsd: null,
-          marketCapUsd: null,
-          poolAgeDays: null,
-          buySharePct: null,
-          dexName: null,
-        },
-        health
-      ),
-      sourceLabel: 'CoinGecko RWAs',
-      updatedAt: nowIso,
-    });
-  }
-
   for (const poolAsset of buildAssetsFromGtPools(trendingPools, 'fresh-pools', nowIso)) {
     if (!seenIds.has(poolAsset.id)) {
       seenIds.add(poolAsset.id);
@@ -462,14 +431,27 @@ export async function fetchAllLivePulseFeeds(settings?: ApiSettings): Promise<{
     }
   }
 
-  for (const poolAsset of buildAssetsFromGtPools(newPools, 'fresh-pools', nowIso).slice(0, 6)) {
-    if (!seenIds.has(poolAsset.id)) {
-      seenIds.add(poolAsset.id);
-      assets.push(poolAsset);
+  const bundle: LiveFeedBundle = {
+    assets,
+    syncedAt: nowIso,
+    poolsWarning,
+  };
+
+  if (!settings?.coingeckoApiKey && assets.length > 0) {
+    try {
+      localStorage.setItem(
+        STORAGE_CACHE_KEY,
+        JSON.stringify({
+          expiresAt: Date.now() + STORAGE_CACHE_TTL_MS,
+          bundle,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
     }
   }
 
-  return { assets, syncedAt: nowIso };
+  return bundle;
 }
 
 interface GtTokenInfoResponse {
@@ -515,9 +497,8 @@ export async function runLiveSolanaTokenCheck(
   const nowIso = new Date().toISOString();
 
   let mintAddress = typeof mintOrAsset === 'string' ? mintOrAsset.trim() : mintOrAsset.solanaMint ?? '';
-  let existingAsset = typeof mintOrAsset === 'string' ? null : mintOrAsset;
+  const existingAsset = typeof mintOrAsset === 'string' ? null : mintOrAsset;
 
-  // If asset has a CoinGecko ID but no known Solana mint yet, resolve via CoinGecko /coins/{id}
   if (!mintAddress && existingAsset?.coingeckoId) {
     try {
       const coinMeta = await fetchJson<{ platforms?: Record<string, string> }>(
@@ -528,7 +509,7 @@ export async function runLiveSolanaTokenCheck(
         mintAddress = coinMeta.platforms.solana;
       }
     } catch {
-      // ignore optional lookup failure
+      // optional lookup
     }
   }
 

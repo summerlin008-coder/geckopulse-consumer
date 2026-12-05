@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Bookmark, Check, ShieldCheck } from 'lucide-react';
 import { formatCompactUsd, formatSignedPct, formatUsd } from '../engine/formatters';
 import type { PulseAsset } from '../engine/types';
@@ -23,7 +24,9 @@ export function PulseCard({
   onToggleWatch,
   onRunDeepCheck,
 }: PulseCardProps) {
+  const [imgFailed, setImgFailed] = useState(false);
   const positive = asset.priceChange24hPct >= 0;
+  const hasSparkline = asset.sparkline7d.filter((n) => Number.isFinite(n)).length >= 2;
 
   return (
     <article
@@ -34,50 +37,67 @@ export function PulseCard({
           : 'border-[#E5E0D8] hover:border-[#CFC8BC]'
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {asset.imageUrl ? (
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {asset.imageUrl && !imgFailed ? (
             <img
               src={asset.imageUrl}
               alt={`${asset.name} icon`}
+              onError={() => setImgFailed(true)}
               className="h-10 w-10 shrink-0 rounded-full border border-[#E5E0D8] bg-[#F2EFE9] object-cover"
               loading="lazy"
             />
           ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5E0D8] bg-[#F2EFE9] text-xs font-bold text-[#0F172A]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#BBF7D0] bg-[#DCFCE7] text-xs font-extrabold text-[#047857]">
               {asset.symbol.slice(0, 3).toUpperCase()}
             </div>
           )}
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="truncate text-base font-bold text-[#0F172A]">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="truncate text-sm font-bold text-[#0F172A] sm:text-base">
                 {asset.name}
               </h3>
-              <span className="font-mono-num rounded bg-[#F2EFE9] px-1.5 py-0.5 text-xs font-semibold text-[#525866]">
+              <span className="font-mono-num shrink-0 rounded bg-[#F2EFE9] px-1.5 py-0.5 text-[11px] font-semibold text-[#525866]">
                 {asset.symbol.toUpperCase()}
               </span>
-              <span className="rounded-full bg-[#F2EFE9] px-2 py-0.5 text-[11px] font-medium text-[#525866]">
+              <span className="hidden rounded-full bg-[#F2EFE9] px-2 py-0.5 text-[11px] font-medium text-[#525866] sm:inline">
                 {asset.story.badgeText}
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-[#525866]">
+            <p className="mt-0.5 truncate text-xs text-[#525866]">
               24h activity {formatCompactUsd(asset.volume24hUsd)}
               {asset.liquidityUsd !== null
-                ? ` · Pool cash ${formatCompactUsd(asset.liquidityUsd)}`
+                ? ` · Pool ${formatCompactUsd(asset.liquidityUsd)}`
                 : asset.marketCapUsd
-                  ? ` · Market size ${formatCompactUsd(asset.marketCapUsd)}`
+                  ? ` · Size ${formatCompactUsd(asset.marketCapUsd)}`
                   : ''}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:block">
-            <Sparkline points={asset.sparkline7d} positive={positive} />
-          </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {hasSparkline ? (
+            <div className="hidden sm:block">
+              <Sparkline points={asset.sparkline7d} positive={positive} />
+            </div>
+          ) : asset.health.buySharePct !== null ? (
+            <div className="hidden w-24 sm:block" title="24h Buyers vs Sellers">
+              <div className="flex justify-between text-[10px] font-semibold text-[#525866]">
+                <span>{asset.health.buySharePct}% buys</span>
+                <span>{100 - asset.health.buySharePct}%</span>
+              </div>
+              <div className="mt-1 flex h-1.5 w-full overflow-hidden rounded-full bg-[#FEE4E2]">
+                <div
+                  className="bg-[#00A86B]"
+                  style={{ width: `${asset.health.buySharePct}%` }}
+                />
+              </div>
+            </div>
+          ) : null}
+
           <div className="text-right">
-            <div className="font-mono-num text-base font-bold text-[#0F172A]">
+            <div className="font-mono-num text-sm font-bold text-[#0F172A] sm:text-base">
               {formatUsd(asset.priceUsd)}
             </div>
             <div

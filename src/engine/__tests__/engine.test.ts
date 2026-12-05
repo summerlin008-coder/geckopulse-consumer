@@ -9,7 +9,13 @@ import {
   shortenAddress,
 } from '../formatters';
 import { evaluateAssetHealth } from '../healthScore';
-import { buildDailyLeadBrief, buildPlainEnglishStory } from '../storyBrief';
+import {
+  buildDailyLeadBrief,
+  buildPlainEnglishStory,
+  isConsumerSafeAssetName,
+  isStableOrWrappedSymbol,
+  selectLeadConsumerAsset,
+} from '../storyBrief';
 import {
   describeRulePlainEnglish,
   evaluatePulseRules,
@@ -308,5 +314,87 @@ describe('storyBrief & watchlistRules', () => {
     expect(safeParseSavedIds('{bad', ['solana'])).toEqual(['solana']);
     expect(safeParseRules('null', [])).toEqual([]);
     expect(buildDailyLeadBrief([asset]).moverCount).toBe(1);
+  });
+
+  it('filters stablecoins and unsafe names out of the daily lead spotlight', () => {
+    expect(isStableOrWrappedSymbol('usdt')).toBe(true);
+    expect(isStableOrWrappedSymbol('CBBTC')).toBe(true);
+    expect(isStableOrWrappedSymbol('NVDAx')).toBe(false);
+    expect(isConsumerSafeAssetName('p=nis', 'P=NIS')).toBe(false);
+    expect(isConsumerSafeAssetName('NVIDIA xStock', 'NVDAx')).toBe(true);
+
+    const usdtHealth = evaluateAssetHealth({
+      symbol: 'USDT',
+      name: 'Tether',
+      category: 'solana-movers',
+      priceUsd: 1,
+      priceChange24hPct: 0.01,
+      volume24hUsd: 99_000_000_000,
+      liquidityUsd: null,
+      marketCapUsd: 100_000_000_000,
+      poolAgeDays: 1000,
+      buys24h: null,
+      sells24h: null,
+      top10HoldersPct: null,
+      isHoneypot: false,
+      gtScore: null,
+      mintSafety: null,
+    });
+    const nvdaHealth = evaluateAssetHealth({
+      symbol: 'NVDAx',
+      name: 'NVIDIA xStock',
+      category: 'tokenized-stocks',
+      priceUsd: 131.05,
+      priceChange24hPct: -9.01,
+      volume24hUsd: 20_000_000,
+      liquidityUsd: null,
+      marketCapUsd: 118_000_000,
+      poolAgeDays: 180,
+      buys24h: null,
+      sells24h: null,
+      top10HoldersPct: null,
+      isHoneypot: false,
+      gtScore: null,
+      mintSafety: null,
+    });
+    const makeAsset = (id: string, symbol: string, name: string, category: PulseAsset['category'], ch24: number, health: typeof usdtHealth): PulseAsset => ({
+      id,
+      coingeckoId: id,
+      solanaMint: null,
+      poolAddress: null,
+      dexName: null,
+      symbol,
+      name,
+      imageUrl: null,
+      category,
+      priceUsd: 100,
+      priceChange1hPct: null,
+      priceChange24hPct: ch24,
+      priceChange7dPct: null,
+      volume24hUsd: 1_000_000,
+      liquidityUsd: null,
+      marketCapUsd: null,
+      poolAgeDays: null,
+      buys24h: null,
+      sells24h: null,
+      top10HoldersPct: null,
+      isHoneypot: false,
+      gtScore: null,
+      sparkline7d: [],
+      mintSafety: null,
+      health,
+      story: buildPlainEnglishStory({
+        symbol, name, category, priceUsd: 100, priceChange1hPct: null, priceChange24hPct: ch24,
+        volume24hUsd: 1_000_000, liquidityUsd: null, marketCapUsd: null, poolAgeDays: null, buySharePct: null, dexName: null
+      }, health),
+      sourceLabel: 'CoinGecko Markets',
+      updatedAt: '2026-12-05T12:00:00Z',
+    });
+
+    const lead = selectLeadConsumerAsset([
+      makeAsset('tether', 'USDT', 'Tether', 'solana-movers', 0.01, usdtHealth),
+      makeAsset('nvidia-xstock', 'NVDAx', 'NVIDIA xStock', 'tokenized-stocks', -9.01, nvdaHealth),
+    ]);
+    expect(lead?.symbol).toBe('NVDAx');
   });
 });

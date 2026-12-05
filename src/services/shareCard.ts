@@ -73,15 +73,12 @@ export async function renderMorningPulseCardDataUrl(options: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  // Warm paper canvas background
   ctx.fillStyle = '#FAF9F5';
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle top editorial accent line
   ctx.fillStyle = '#00A86B';
   ctx.fillRect(0, 0, width, 10);
 
-  // Header brand
   ctx.fillStyle = '#0F172A';
   ctx.font = '800 38px "Plus Jakarta Sans", Inter, system-ui, sans-serif';
   ctx.fillText('GeckoPulse Daily Brief', 72, 92);
@@ -96,7 +93,6 @@ export async function renderMorningPulseCardDataUrl(options: {
   ctx.font = '500 24px "Plus Jakarta Sans", Inter, system-ui, sans-serif';
   ctx.fillText(`${dateStr}  •  Plain-English Solana Snapshot`, 72, 130);
 
-  // Provenance pill on top-right
   const pillLabel = options.isSandbox ? 'SIMULATION SNAPSHOT' : 'LIVE COINGECKO + SOLANA';
   ctx.font = '700 18px "JetBrains Mono", monospace';
   const pillW = ctx.measureText(pillLabel).width + 36;
@@ -106,7 +102,6 @@ export async function renderMorningPulseCardDataUrl(options: {
   ctx.fillStyle = options.isSandbox ? '#B45309' : '#047857';
   ctx.fillText(pillLabel, width - 72 - pillW + 18, 91);
 
-  // Featured Lead Card
   const lead = options.leadAsset;
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = '#E5E0D8';
@@ -115,7 +110,6 @@ export async function renderMorningPulseCardDataUrl(options: {
   ctx.fill();
   ctx.stroke();
 
-  // Category pill inside card
   ctx.fillStyle = '#F2EFE9';
   drawRoundedRect(ctx, 112, 214, 210, 38, 19);
   ctx.fill();
@@ -123,7 +117,6 @@ export async function renderMorningPulseCardDataUrl(options: {
   ctx.font = '600 18px "Plus Jakarta Sans", Inter, sans-serif';
   ctx.fillText(lead.story.badgeText, 132, 239);
 
-  // Health Light pill
   const tierColor =
     lead.health.tier === 'green'
       ? { bg: '#DCFCE7', fg: '#047857' }
@@ -139,41 +132,61 @@ export async function renderMorningPulseCardDataUrl(options: {
   ctx.fillStyle = tierColor.fg;
   ctx.fillText(healthText, width - 112 - hw + 18, 239);
 
-  // Token Title & Big Price
   ctx.fillStyle = '#0F172A';
-  ctx.font = '800 44px "Plus Jakarta Sans", Inter, sans-serif';
+  ctx.font = '800 42px "Plus Jakarta Sans", Inter, sans-serif';
   ctx.fillText(`${lead.name} (${lead.symbol.toUpperCase()})`, 112, 314);
 
-  ctx.font = '700 54px "JetBrains Mono", monospace';
-  ctx.fillText(formatUsd(lead.priceUsd), 112, 386);
+  ctx.font = '700 52px "JetBrains Mono", monospace';
+  ctx.fillText(formatUsd(lead.priceUsd), 112, 384);
 
   const priceWidth = ctx.measureText(formatUsd(lead.priceUsd)).width;
   ctx.fillStyle = lead.priceChange24hPct >= 0 ? '#00A86B' : '#D92D20';
-  ctx.font = '700 34px "JetBrains Mono", monospace';
-  ctx.fillText(`${formatSignedPct(lead.priceChange24hPct)} (24h)`, 138 + priceWidth, 384);
+  ctx.font = '700 32px "JetBrains Mono", monospace';
+  ctx.fillText(`${formatSignedPct(lead.priceChange24hPct)} (24h)`, 136 + priceWidth, 382);
 
-  // Plain-English briefing body
+  // Render crisp 7d sparkline inside Lead Card if available
+  const cleanSpark = (lead.sparkline7d ?? []).filter((n) => Number.isFinite(n));
+  if (cleanSpark.length >= 2) {
+    const sx = width - 310;
+    const sy = 310;
+    const sw = 190;
+    const sh = 74;
+    const min = Math.min(...cleanSpark);
+    const max = Math.max(...cleanSpark);
+    const range = max - min || 1;
+    ctx.beginPath();
+    cleanSpark.forEach((val, idx) => {
+      const px = sx + (idx / (cleanSpark.length - 1)) * sw;
+      const py = sy + (1 - (val - min) / range) * sh;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.strokeStyle = lead.priceChange24hPct >= 0 ? '#00A86B' : '#D92D20';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
   ctx.fillStyle = '#1E293B';
-  ctx.font = '500 26px "Plus Jakarta Sans", Inter, sans-serif';
-  const nextY = wrapText(ctx, lead.story.whyMoving, 112, 448, width - 224, 38, 3);
+  ctx.font = '500 25px "Plus Jakarta Sans", Inter, sans-serif';
+  const nextY = wrapText(ctx, lead.story.whyMoving, 112, 444, width - 224, 36, 3);
 
   ctx.fillStyle = '#525866';
-  ctx.font = '600 23px "Plus Jakarta Sans", Inter, sans-serif';
-  wrapText(ctx, lead.story.safetyTakeaway, 112, nextY + 14, width - 224, 34, 2);
+  ctx.font = '600 22px "Plus Jakarta Sans", Inter, sans-serif';
+  wrapText(ctx, lead.story.safetyTakeaway, 112, nextY + 12, width - 224, 32, 2);
 
-  // Bottom metric strip inside lead card
+  const secondStat =
+    lead.liquidityUsd !== null
+      ? `Pool Cash: ${formatCompactUsd(lead.liquidityUsd)}`
+      : `Market Size: ${formatCompactUsd(lead.marketCapUsd)}`;
   ctx.fillStyle = '#F2EFE9';
   drawRoundedRect(ctx, 112, 580, width - 224, 58, 14);
   ctx.fill();
   ctx.fillStyle = '#0F172A';
   ctx.font = '600 20px "JetBrains Mono", monospace';
-  ctx.fillText(
-    `24h Vol: ${formatCompactUsd(lead.volume24hUsd)}   |   Liquidity: ${formatCompactUsd(lead.liquidityUsd ?? lead.volume24hUsd * 0.35)}`,
-    136,
-    616
-  );
+  ctx.fillText(`24h Vol: ${formatCompactUsd(lead.volume24hUsd)}   |   ${secondStat}`, 136, 616);
 
-  // Watchlist Pulse Highlights Section
   ctx.fillStyle = '#0F172A';
   ctx.font = '800 30px "Plus Jakarta Sans", Inter, sans-serif';
   ctx.fillText('Your Watchlist Pulse', 72, 734);
@@ -219,7 +232,6 @@ export async function renderMorningPulseCardDataUrl(options: {
     ctx.fillText(`Active Alert: ${options.alerts[0].message}`, 72, 1230);
   }
 
-  // Mandatory attribution footer
   ctx.strokeStyle = '#E5E0D8';
   ctx.beginPath();
   ctx.moveTo(72, 1266);

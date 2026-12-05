@@ -16,6 +16,32 @@ export interface StoryInput {
   dexName: string | null;
 }
 
+const STABLE_OR_WRAPPED_SYMBOLS = new Set([
+  'USDT',
+  'USDC',
+  'PYUSD',
+  'DAI',
+  'FDUSD',
+  'USDS',
+  'USDG',
+  'USDE',
+  'CBBTC',
+  'WBTC',
+  'WETH',
+  'SOLVBTC',
+]);
+
+export function isStableOrWrappedSymbol(symbol: string): boolean {
+  return STABLE_OR_WRAPPED_SYMBOLS.has(symbol.trim().toUpperCase());
+}
+
+const UNSAFE_CONSUMER_TOKEN_RE =
+  /(p=nis|penis|cock|dick|porn|nsfw|fuck|shit|bitch|cunt|nigga|whore|slut|retard|boob|tits|asshole|cum)/i;
+
+export function isConsumerSafeAssetName(name: string, symbol: string): boolean {
+  return !UNSAFE_CONSUMER_TOKEN_RE.test(name) && !UNSAFE_CONSUMER_TOKEN_RE.test(symbol);
+}
+
 export function buildPlainEnglishStory(
   input: StoryInput,
   health: HealthCheckResult
@@ -47,19 +73,19 @@ export function buildPlainEnglishStory(
 
   if (input.category === 'tokenized-stocks') {
     sentences.push(
-      `This on-chain stock tracker is priced at ${formatUsd(input.priceUsd)} today, ${
+      `This on-chain stock tracker sits at ${formatUsd(input.priceUsd)} today, ${
         abs24 >= 5 ? 'making a noticeable move' : 'trading calmly'
       } with ${formatCompactUsd(input.volume24hUsd)} in 24-hour volume.`
     );
   } else if (input.category === 'rwa-trending') {
     sentences.push(
-      `Real-world commodity and treasury demand pushed ${input.name} ${formatSignedPct(input.priceChange24hPct)} over the past day.`
+      `Real-world commodity and treasury demand moved ${input.name} ${formatSignedPct(input.priceChange24hPct)} over the past day.`
     );
   } else if (input.category === 'fresh-pools') {
     const age = formatAgeLabel(input.poolAgeDays);
     const venue = input.dexName ? ` on ${input.dexName}` : ' on Solana';
     sentences.push(
-      `Launched ${age}${venue}, attracting ${formatCompactUsd(input.volume24hUsd)} in trading activity with ${formatCompactUsd(input.liquidityUsd)} in the pool.`
+      `Launched ${age}${venue}, seeing ${formatCompactUsd(input.volume24hUsd)} in trading activity with ${formatCompactUsd(input.liquidityUsd)} in the pool.`
     );
   } else {
     const turnover =
@@ -79,7 +105,7 @@ export function buildPlainEnglishStory(
 
   if (input.buySharePct !== null) {
     if (input.buySharePct >= 56) {
-      sentences.push(`Buyers are leading sellers (${input.buySharePct}% buy orders today).`);
+      sentences.push(`Buyers outpace sellers (${input.buySharePct}% buy orders today).`);
     } else if (input.buySharePct <= 44) {
       sentences.push(`More sellers than buyers right now (${100 - input.buySharePct}% sell orders).`);
     } else {
@@ -87,7 +113,7 @@ export function buildPlainEnglishStory(
     }
   } else if (input.priceChange1hPct !== null && Math.abs(input.priceChange1hPct) >= 2) {
     sentences.push(
-      `Momentum in the last hour is ${formatSignedPct(input.priceChange1hPct)}, signaling fresh short-term activity.`
+      `Last-hour momentum is ${formatSignedPct(input.priceChange1hPct)}, signaling fresh short-term activity.`
     );
   }
 
@@ -112,6 +138,32 @@ export interface DailyLeadBrief {
   moverCount: number;
   greenCount: number;
   topMoverSymbol: string | null;
+  leadAsset: PulseAsset | null;
+}
+
+export function selectLeadConsumerAsset(assets: PulseAsset[]): PulseAsset | null {
+  if (assets.length === 0) return null;
+
+  // Prefer established, consumer-safe, non-stablecoin assets that pass green or amber health
+  const curatedPool = assets.filter(
+    (a) =>
+      (a.category === 'solana-movers' || a.category === 'tokenized-stocks') &&
+      !isStableOrWrappedSymbol(a.symbol) &&
+      isConsumerSafeAssetName(a.name, a.symbol) &&
+      a.health.tier !== 'red'
+  );
+
+  const candidates =
+    curatedPool.length > 0
+      ? curatedPool
+      : assets.filter(
+          (a) => !isStableOrWrappedSymbol(a.symbol) && isConsumerSafeAssetName(a.name, a.symbol)
+        );
+
+  const pool = candidates.length > 0 ? candidates : assets;
+  return [...pool].sort(
+    (a, b) => Math.abs(b.priceChange24hPct) - Math.abs(a.priceChange24hPct)
+  )[0];
 }
 
 export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
@@ -122,15 +174,15 @@ export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
       moverCount: 0,
       greenCount: 0,
       topMoverSymbol: null,
+      leadAsset: null,
     };
   }
 
-  const sortedByMove = [...assets].sort(
-    (a, b) => Math.abs(b.priceChange24hPct) - Math.abs(a.priceChange24hPct)
-  );
-  const top = sortedByMove[0];
+  const top = selectLeadConsumerAsset(assets) ?? assets[0];
   const greenCount = assets.filter((a) => a.health.tier === 'green').length;
-  const stockAsset = assets.find((a) => a.category === 'tokenized-stocks');
+  const stockAsset = assets.find(
+    (a) => a.category === 'tokenized-stocks' && a.id !== top.id
+  );
 
   const stockClause = stockAsset
     ? ` Meanwhile, tokenized stock ${stockAsset.symbol.toUpperCase()} sits at ${formatUsd(stockAsset.priceUsd)} (${formatSignedPct(stockAsset.priceChange24hPct)}).`
@@ -142,5 +194,6 @@ export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
     moverCount: assets.length,
     greenCount,
     topMoverSymbol: top.symbol.toUpperCase(),
+    leadAsset: top,
   };
 }

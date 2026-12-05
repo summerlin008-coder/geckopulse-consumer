@@ -7,6 +7,7 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
 } from 'lucide-react';
 import { HeaderBar } from './components/HeaderBar';
 import { HealthInspectorRail } from './components/HealthInspectorRail';
@@ -14,6 +15,7 @@ import { PreCheckTab } from './components/PreCheckTab';
 import { PulseCard } from './components/PulseCard';
 import { SettingsModal } from './components/SettingsModal';
 import { ShareModal } from './components/ShareModal';
+import { formatSignedPct } from './engine/formatters';
 import { buildDailyLeadBrief } from './engine/storyBrief';
 import type {
   DataProvenanceState,
@@ -64,6 +66,7 @@ const DEFAULT_RULES: PulseRule[] = [
 
 export function App() {
   const [assets, setAssets] = useState<PulseAsset[]>([]);
+  const [poolsWarning, setPoolsWarning] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeedTab>('pulse');
   const [healthFilter, setHealthFilter] = useState<'all' | HealthTier>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -105,40 +108,45 @@ export function App() {
     localStorage.setItem(RULES_KEY, JSON.stringify(rules));
   }, [rules]);
 
-  const loadLiveFeeds = useCallback(async (overrideSettings?: ApiSettings) => {
-    const activeSettings = overrideSettings ?? settings;
-    setIsRefreshing(true);
-    try {
-      const [feedResult, slotResult] = await Promise.all([
-        fetchAllLivePulseFeeds(activeSettings),
-        fetchSolanaSlot(activeSettings.solanaRpcUrl).catch(() => null),
-      ]);
+  const loadLiveFeeds = useCallback(
+    async (overrideSettings?: ApiSettings, forceFresh = false) => {
+      const activeSettings = overrideSettings ?? settings;
+      setIsRefreshing(true);
+      try {
+        const [feedResult, slotResult] = await Promise.all([
+          fetchAllLivePulseFeeds(activeSettings, forceFresh),
+          fetchSolanaSlot(activeSettings.solanaRpcUrl).catch(() => null),
+        ]);
 
-      setAssets(feedResult.assets);
-      setSelectedAssetId((prev) => prev ?? feedResult.assets[0]?.id ?? null);
-      setProvenance({
-        mode: 'LIVE_API',
-        lastSyncedAt: feedResult.syncedAt,
-        solanaSlot: slotResult,
-        sourceSummary: 'Live CoinGecko Markets, RWAs, GeckoTerminal Pools & Solana RPC',
-        errorMessage: null,
-      });
-    } catch (err) {
-      const isRateLimit = err instanceof ApiRateLimitError;
-      setProvenance((prev) => ({
-        mode: isRateLimit ? 'RATE_LIMITED' : 'ERROR',
-        lastSyncedAt: prev.lastSyncedAt,
-        solanaSlot: prev.solanaSlot,
-        sourceSummary: isRateLimit
-          ? 'CoinGecko public API rate limit reached'
-          : 'Unable to reach live market APIs',
-        errorMessage:
-          err instanceof Error ? err.message : 'Live market fetch failed.',
-      }));
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, [settings]);
+        const lead = buildDailyLeadBrief(feedResult.assets).leadAsset;
+        setAssets(feedResult.assets);
+        setPoolsWarning(feedResult.poolsWarning);
+        setSelectedAssetId((prev) => prev ?? lead?.id ?? feedResult.assets[0]?.id ?? null);
+        setProvenance({
+          mode: 'LIVE_API',
+          lastSyncedAt: feedResult.syncedAt,
+          solanaSlot: slotResult,
+          sourceSummary: 'Live CoinGecko Markets, xStocks, GeckoTerminal & Solana RPC',
+          errorMessage: null,
+        });
+      } catch (err) {
+        const isRateLimit = err instanceof ApiRateLimitError;
+        setProvenance((prev) => ({
+          mode: isRateLimit ? 'RATE_LIMITED' : 'ERROR',
+          lastSyncedAt: prev.lastSyncedAt,
+          solanaSlot: prev.solanaSlot,
+          sourceSummary: isRateLimit
+            ? 'CoinGecko public API rate limit reached'
+            : 'Unable to reach live market APIs',
+          errorMessage:
+            err instanceof Error ? err.message : 'Live market fetch failed.',
+        }));
+      } finally {
+        setIsRefreshing(false);
+      }
+    },
+    [settings]
+  );
 
   useEffect(() => {
     loadLiveFeeds();
@@ -147,6 +155,7 @@ export function App() {
   function handleEnableSandbox() {
     const sandboxAssets = buildDeterministicSandboxAssets();
     setAssets(sandboxAssets);
+    setPoolsWarning(null);
     setSelectedAssetId(sandboxAssets[0].id);
     setProvenance({
       mode: 'OFFLINE_SANDBOX',
@@ -165,9 +174,14 @@ export function App() {
     return map;
   }, [assets]);
 
+  const leadBrief = useMemo(() => buildDailyLeadBrief(assets), [assets]);
+
   const selectedAsset = useMemo(
-    () => (selectedAssetId ? assetsById[selectedAssetId] ?? assets[0] ?? null : assets[0] ?? null),
-    [selectedAssetId, assetsById, assets]
+    () =>
+      selectedAssetId
+        ? assetsById[selectedAssetId] ?? leadBrief.leadAsset ?? assets[0] ?? null
+        : leadBrief.leadAsset ?? assets[0] ?? null,
+    [selectedAssetId, assetsById, leadBrief.leadAsset, assets]
   );
 
   const watchlistAssets = useMemo(
@@ -183,6 +197,20 @@ export function App() {
   const solAsset = assetsById['solana'];
   const solPriceUsd = solAsset?.priceUsd ?? null;
 
+  const tokenizedStockAssets = useMemo(
+    () =>
+      assets.filter(
+        (a) => a.category === 'tokenized-stocks' || a.category === 'rwa-trending'
+      ),
+    [assets]
+  );
+
+  const stockAvgMove = useMemo(() => {
+    if (tokenizedStockAssets.length === 0) return 0;
+    const sum = tokenizedStockAssets.reduce((acc, a) => acc + a.priceChange24hPct, 0);
+    return sum / tokenizedStockAssets.length;
+  }, [tokenizedStockAssets]);
+
   const filteredAssets = useMemo(() => {
     let base = assets;
     if (activeTab === 'pulse') {
@@ -190,9 +218,7 @@ export function App() {
         (a) => a.category === 'solana-movers' || a.category === 'tokenized-stocks'
       );
     } else if (activeTab === 'stocks') {
-      base = assets.filter(
-        (a) => a.category === 'tokenized-stocks' || a.category === 'rwa-trending'
-      );
+      base = tokenizedStockAssets;
     } else if (activeTab === 'pools') {
       base = assets.filter((a) => a.category === 'fresh-pools');
     }
@@ -211,9 +237,7 @@ export function App() {
       );
     }
     return base;
-  }, [assets, activeTab, healthFilter, searchQuery]);
-
-  const leadBrief = useMemo(() => buildDailyLeadBrief(assets), [assets]);
+  }, [assets, tokenizedStockAssets, activeTab, healthFilter, searchQuery]);
 
   function handleToggleWatch(asset: PulseAsset) {
     setWatchedIds((prev) =>
@@ -273,7 +297,7 @@ export function App() {
       <HeaderBar
         provenance={provenance}
         isRefreshing={isRefreshing}
-        onRefresh={() => loadLiveFeeds()}
+        onRefresh={() => loadLiveFeeds(undefined, true)}
         onOpenShare={() => setShareOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
@@ -295,7 +319,7 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => loadLiveFeeds()}
+                onClick={() => loadLiveFeeds(undefined, true)}
                 className="rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
               >
                 Retry Live Sync
@@ -318,7 +342,7 @@ export function App() {
             </span>
             <button
               type="button"
-              onClick={() => loadLiveFeeds()}
+              onClick={() => loadLiveFeeds(undefined, true)}
               className="rounded-md bg-[#0F172A] px-3 py-1 font-semibold text-white"
             >
               Reconnect Live API
@@ -326,7 +350,6 @@ export function App() {
           </div>
         )}
 
-        {/* Navigation Pill Strip */}
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <nav
             aria-label="Primary categories"
@@ -389,7 +412,6 @@ export function App() {
           )}
         </div>
 
-        {/* Main 2-Column Workspace */}
         <div className="workspace-grid">
           <section
             className={`min-w-0 space-y-4 ${
@@ -442,6 +464,57 @@ export function App() {
               </div>
             )}
 
+            {activeTab === 'stocks' && (
+              <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#047857]">
+                      <TrendingUp className="h-3.5 w-3.5" />
+                      <span>24/7 Tokenized Equities on Solana</span>
+                    </div>
+                    <h2 className="mt-1 text-lg font-extrabold text-[#0F172A]">
+                      Wall Street stocks tracked on-chain alongside crypto
+                    </h2>
+                    <p className="mt-1 max-w-[66ch] text-xs leading-relaxed text-[#525866]">
+                      BackedFi xStocks use Solana Token-2022 regulated issuer controls for splits and redemptions. Tap Check safety on any ticker to inspect live on-chain mint status.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-4 py-2.5">
+                    <div>
+                      <div className="text-[11px] font-medium text-[#525866]">Tracked</div>
+                      <div className="font-mono-num text-sm font-bold text-[#0F172A]">
+                        {tokenizedStockAssets.length} assets
+                      </div>
+                    </div>
+                    <div className="h-7 w-px bg-[#E5E0D8]" />
+                    <div>
+                      <div className="text-[11px] font-medium text-[#525866]">Avg 24h</div>
+                      <div
+                        className={`font-mono-num text-sm font-bold ${
+                          stockAvgMove >= 0 ? 'text-[#00A86B]' : 'text-[#D92D20]'
+                        }`}
+                      >
+                        {formatSignedPct(stockAvgMove)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'pools' && poolsWarning && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FEF3C7]/60 px-4 py-3 text-xs text-[#92400E]">
+                <span>{poolsWarning}</span>
+                <button
+                  type="button"
+                  onClick={() => loadLiveFeeds(undefined, true)}
+                  className="rounded-md bg-[#0F172A] px-3 py-1 font-semibold text-white"
+                >
+                  Retry Pools
+                </button>
+              </div>
+            )}
+
             {activeTab === 'precheck' ? (
               <PreCheckTab
                 onLookupMint={handlePreCheckMint}
@@ -462,7 +535,7 @@ export function App() {
                   No assets match your current filter.
                 </p>
                 <p className="mt-1 text-xs text-[#525866]">
-                  Clear the search query or switch health filter to see live Solana feeds.
+                  Clear the search query or retry live sync to view Solana feeds.
                 </p>
               </div>
             ) : (
@@ -510,7 +583,6 @@ export function App() {
           </div>
         </div>
 
-        {/* Mandatory Sponsor Attribution Footer */}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E0D8] pt-5 text-xs text-[#525866]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-[#0F172A]">Data powered by</span>
@@ -533,13 +605,10 @@ export function App() {
             </a>
             <span>· On-chain safety verified via Solana Mainnet RPC</span>
           </div>
-          <span>
-            Consumer educational digest only — not investment advice.
-          </span>
+          <span>Consumer educational digest only — not investment advice.</span>
         </footer>
       </main>
 
-      {/* Mobile Bottom Switcher */}
       <div className="fixed right-0 bottom-0 left-0 z-30 border-t border-[#E5E0D8] bg-[#FFFFFF]/95 px-4 py-2 backdrop-blur-sm lg:hidden">
         <div className="grid grid-cols-3 gap-2">
           <button
@@ -589,7 +658,7 @@ export function App() {
       <ShareModal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
-        leadAsset={selectedAsset ?? assets[0] ?? null}
+        leadAsset={leadBrief.leadAsset ?? selectedAsset ?? assets[0] ?? null}
         watchlistAssets={watchlistAssets.length > 0 ? watchlistAssets : assets.slice(0, 3)}
         alerts={triggeredAlerts}
         isSandbox={provenance.mode === 'OFFLINE_SANDBOX'}
@@ -600,7 +669,7 @@ export function App() {
         settings={settings}
         onSave={(next) => {
           setSettings(next);
-          loadLiveFeeds(next);
+          loadLiveFeeds(next, true);
         }}
         onClose={() => setSettingsOpen(false)}
       />
