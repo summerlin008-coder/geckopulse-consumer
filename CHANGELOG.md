@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.0.0 — Cross-Model Round 1 Deep Polish (`GPT-6.2 Astra × Gemini 4 Neon`)
+- Removed synthetic `volume24hUsd * 0.35` liquidity fallback in `healthScore.ts`; assets without measured Solana DEX pool depth now truthfully show `Liquidity not measured` and suppress composite numeric scores (`Market Snapshot`), while batching GeckoTerminal `/tokens/multi` for real observed pool depth across verified Solana & `xStocks` mints.
+- Fixed headline-to-feed disconnect: directional Morning Brief headlines (`"Jupiter fell ... in 24 hours"`), Mood pill (`Broad Pullback` / `Broad Rally` / `Mixed Session`), pinned `Featured Story` card, `Most Traded` / `Biggest Movers` / `Highest Score` sort control, `wrapped-solana` ID deduplication, grammatical `"Launched X ago"` copy, and explicit distinction between global CoinGecko 24h volume and Solana DEX pool depth.
+- Added labeled `7d` gradient sparklines on both mobile (`390×844`) and desktop, eliminated `$...` metadata truncation on mobile, unified `>= 40px` touch targets, and housed BGM controls cleanly across desktop HeaderBar + Settings modal.
+- Upgraded `ShareModal` & `shareCard.ts` to embed `geckopulse-mark.png`, support `Story (4:5)` & `Social Wide (16:9)` exports, make Watchlist optional, fix coral `↓` alert styling, and add `Copy Image`.
+- Added SVG radial score gauge and explicit `DEX Pool` vs `RPC` vs `Market` source tags inside `HealthInspectorRail`.
+
 ## v3.0.0 — Judge Polish & Final Verification
 - Added Token-2022 regulated issuer intelligence (`scaledUiAmountConfig`, `pausableConfig`, `permanentDelegate`) and inherited CoinGecko depth during mint Pre-Check lookups so rate-limited DEX lookups never falsely display `$0` pool liquidity.
 - Added `Copy Text Brief` alongside `Download PNG Card` in `ShareModal` with explicit CoinGecko API attribution.

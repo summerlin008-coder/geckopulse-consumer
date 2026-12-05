@@ -3,16 +3,25 @@ import {
   AlertTriangle,
   Bell,
   BellRing,
+  Bookmark,
+  Check,
   CheckCircle2,
   ExternalLink,
+  Info,
   Plus,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   Wallet,
 } from 'lucide-react';
-import { formatCompactUsd, formatSignedPct, formatUsd, shortenAddress } from '../engine/formatters';
+import {
+  formatCompactUsd,
+  formatSignedPct,
+  formatUsd,
+  shortenAddress,
+} from '../engine/formatters';
 import type {
+  HealthTier,
   PulseAsset,
   PulseRule,
   PulseRuleType,
@@ -25,6 +34,7 @@ import { HealthBadge } from './HealthBadge';
 interface HealthInspectorRailProps {
   selectedAsset: PulseAsset | null;
   watchlistAssets: PulseAsset[];
+  watchedIds: string[];
   rules: PulseRule[];
   alerts: TriggeredPulseAlert[];
   solPriceUsd: number | null;
@@ -32,6 +42,7 @@ interface HealthInspectorRailProps {
   activeTab: 'watchlist' | 'health';
   onTabChange: (tab: 'watchlist' | 'health') => void;
   onSelectAsset: (asset: PulseAsset) => void;
+  onToggleWatch: (asset: PulseAsset) => void;
   onRemoveWatch: (assetId: string) => void;
   onAddRule: (rule: Omit<PulseRule, 'id' | 'createdAt'>) => void;
   onDeleteRule: (ruleId: string) => void;
@@ -39,9 +50,58 @@ interface HealthInspectorRailProps {
   isCheckingOnChain: boolean;
 }
 
+function ScoreRing({ score, tier }: { score: number | null; tier: HealthTier }) {
+  const size = 48;
+  const stroke = 4.5;
+  const radius = (size - stroke) / 2;
+  const circ = 2 * Math.PI * radius;
+  const pct = score !== null ? Math.max(0, Math.min(100, score)) : 0;
+  const dashOffset = circ - (pct / 100) * circ;
+  const strokeColor =
+    tier === 'green'
+      ? '#00A86B'
+      : tier === 'amber'
+        ? '#D97706'
+        : tier === 'red'
+          ? '#D92D20'
+          : '#94A3B8';
+
+  return (
+    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+      <svg width={size} height={size} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="#F2EFE9"
+          strokeWidth={stroke}
+        />
+        {score !== null && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth={stroke}
+            strokeDasharray={circ}
+            strokeDashoffset={dashOffset}
+            strokeLinecap="round"
+          />
+        )}
+      </svg>
+      <span className="font-mono-num absolute text-xs font-extrabold text-[#0F172A]">
+        {score !== null ? score : '—'}
+      </span>
+    </div>
+  );
+}
+
 export function HealthInspectorRail({
   selectedAsset,
   watchlistAssets,
+  watchedIds,
   rules,
   alerts,
   solPriceUsd,
@@ -49,6 +109,7 @@ export function HealthInspectorRail({
   activeTab,
   onTabChange,
   onSelectAsset,
+  onToggleWatch,
   onRemoveWatch,
   onAddRule,
   onDeleteRule,
@@ -113,13 +174,15 @@ export function HealthInspectorRail({
     });
   }
 
+  const isSelectedWatched = selectedAsset ? watchedIds.includes(selectedAsset.id) : false;
+
   return (
     <aside className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-4 lg:sticky lg:top-[72px]">
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F2EFE9] p-1">
         <button
           type="button"
           onClick={() => onTabChange('watchlist')}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
+          className={`flex h-9 items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition ${
             activeTab === 'watchlist'
               ? 'bg-[#FFFFFF] text-[#0F172A] shadow-xs'
               : 'text-[#525866] hover:text-[#0F172A]'
@@ -131,7 +194,7 @@ export function HealthInspectorRail({
         <button
           type="button"
           onClick={() => onTabChange('health')}
-          className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition ${
+          className={`flex h-9 items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition ${
             activeTab === 'health'
               ? 'bg-[#FFFFFF] text-[#0F172A] shadow-xs'
               : 'text-[#525866] hover:text-[#0F172A]'
@@ -143,14 +206,14 @@ export function HealthInspectorRail({
       </div>
 
       {activeTab === 'watchlist' ? (
-        <div className="mt-4 space-y-4">
+        <div className="mt-3.5 space-y-3.5">
           {alerts.length > 0 && (
-            <div className="rounded-lg border border-[#BBF7D0] bg-[#DCFCE7]/50 p-3">
+            <div className="rounded-lg border border-[#BBF7D0] bg-[#DCFCE7]/50 p-2.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#047857]">
                 <BellRing className="h-3.5 w-3.5 shrink-0" />
                 <span>Triggered Pulse Alerts ({alerts.length})</span>
               </div>
-              <ul className="mt-2 space-y-1.5">
+              <ul className="mt-1.5 space-y-1">
                 {alerts.map((alert) => (
                   <li
                     key={alert.ruleId}
@@ -166,7 +229,7 @@ export function HealthInspectorRail({
           <div>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#0F172A]">Saved Watchlist</h3>
-              <span className="text-xs text-[#525866]">1-tap follow</span>
+              <span className="text-xs text-[#525866]">1-tap inspect</span>
             </div>
 
             {watchlistAssets.length === 0 ? (
@@ -184,7 +247,7 @@ export function HealthInspectorRail({
                         onSelectAsset(item);
                         onTabChange('health');
                       }}
-                      className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5 hover:bg-[#FAF9F5]"
+                      className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 hover:bg-[#FAF9F5]"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -199,7 +262,7 @@ export function HealthInspectorRail({
                           {item.health.tierLabel}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <div className="text-right">
                           <div className="font-mono-num text-xs font-bold text-[#0F172A]">
                             {formatUsd(item.priceUsd)}
@@ -219,7 +282,7 @@ export function HealthInspectorRail({
                             e.stopPropagation();
                             onRemoveWatch(item.id);
                           }}
-                          className="rounded p-1 text-[#525866] hover:bg-[#F2EFE9] hover:text-[#D92D20]"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded text-[#525866] hover:bg-[#F2EFE9] hover:text-[#D92D20]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -238,20 +301,23 @@ export function HealthInspectorRail({
             <h4 className="text-xs font-bold text-[#0F172A]">
               Add a Plain-English Pulse Trigger
             </h4>
-            <div className="mt-2.5 space-y-2">
+            <div className="mt-2 space-y-2">
               <select
                 value={targetRuleAsset?.id ?? ''}
                 onChange={(e) => setRuleAssetId(e.target.value)}
                 aria-label="Select asset for trigger"
-                className="w-full rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-medium text-[#0F172A]"
+                className="h-9 w-full rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 text-xs font-medium text-[#0F172A]"
               >
-                {(watchlistAssets.length > 0 ? watchlistAssets : selectedAsset ? [selectedAsset] : []).map(
-                  (a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.symbol.toUpperCase()} — {a.name}
-                    </option>
-                  )
-                )}
+                {(watchlistAssets.length > 0
+                  ? watchlistAssets
+                  : selectedAsset
+                    ? [selectedAsset]
+                    : []
+                ).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.symbol.toUpperCase()} — {a.name}
+                  </option>
+                ))}
               </select>
 
               <div className="grid grid-cols-2 gap-2">
@@ -259,7 +325,7 @@ export function HealthInspectorRail({
                   value={ruleType}
                   onChange={(e) => setRuleType(e.target.value as PulseRuleType)}
                   aria-label="Trigger condition"
-                  className="rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2 py-1.5 text-xs font-medium text-[#0F172A]"
+                  className="h-9 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2 text-xs font-medium text-[#0F172A]"
                 >
                   <option value="daily_jump_pct">24h jump %</option>
                   <option value="daily_drop_pct">24h drop %</option>
@@ -274,14 +340,14 @@ export function HealthInspectorRail({
                   value={ruleThreshold}
                   onChange={(e) => setRuleThreshold(e.target.value)}
                   aria-label="Threshold number"
-                  className="font-mono-num rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#0F172A]"
+                  className="font-mono-num h-9 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 text-xs font-semibold text-[#0F172A]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={!targetRuleAsset}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Save Pulse Trigger</span>
@@ -289,7 +355,7 @@ export function HealthInspectorRail({
             </div>
 
             {rules.length > 0 && (
-              <ul className="mt-3 space-y-1.5 border-t border-[#E5E0D8] pt-2.5">
+              <ul className="mt-2.5 space-y-1 border-t border-[#E5E0D8] pt-2">
                 {rules.map((r) => (
                   <li
                     key={r.id}
@@ -303,7 +369,7 @@ export function HealthInspectorRail({
                       type="button"
                       aria-label="Delete rule"
                       onClick={() => onDeleteRule(r.id)}
-                      className="shrink-0 text-[#525866] hover:text-[#D92D20]"
+                      className="shrink-0 p-1 text-[#525866] hover:text-[#D92D20]"
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -321,7 +387,9 @@ export function HealthInspectorRail({
               </div>
               <button
                 type="button"
-                onClick={() => handleInspectWallet('86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY')}
+                onClick={() =>
+                  handleInspectWallet('86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY')
+                }
                 className="text-[11px] font-semibold text-[#00A86B] hover:underline"
               >
                 Try sample
@@ -333,13 +401,13 @@ export function HealthInspectorRail({
                 value={walletInput}
                 onChange={(e) => setWalletInput(e.target.value)}
                 placeholder="Paste public Solana address"
-                className="font-mono-num min-w-0 flex-1 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#0F172A] placeholder:font-sans placeholder:text-[#525866]"
+                className="font-mono-num h-9 min-w-0 flex-1 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 text-xs text-[#0F172A] placeholder:font-sans placeholder:text-[#525866]"
               />
               <button
                 type="button"
                 disabled={walletState.loading}
                 onClick={() => handleInspectWallet()}
-                className="shrink-0 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+                className="h-9 shrink-0 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
               >
                 {walletState.loading ? '...' : 'Check'}
               </button>
@@ -375,21 +443,54 @@ export function HealthInspectorRail({
         </div>
       ) : selectedAsset ? (
         <div className="mt-4 space-y-3.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="truncate text-base font-extrabold text-[#0F172A]">
-                {selectedAsset.name}
-              </h3>
-              <p className="font-mono-num text-xs text-[#525866]">
-                {selectedAsset.symbol.toUpperCase()} · {formatUsd(selectedAsset.priceUsd)} (
-                {formatSignedPct(selectedAsset.priceChange24hPct)})
-              </p>
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <ScoreRing score={selectedAsset.health.score} tier={selectedAsset.health.tier} />
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-extrabold text-[#0F172A]">
+                  {selectedAsset.name}
+                </h3>
+                <p className="font-mono-num text-xs text-[#525866]">
+                  {selectedAsset.symbol.toUpperCase()} · {formatUsd(selectedAsset.priceUsd)} (
+                  {formatSignedPct(selectedAsset.priceChange24hPct)})
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => onToggleWatch(selectedAsset)}
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                isSelectedWatched
+                  ? 'border-[#00A86B] bg-[#DCFCE7]/60 text-[#047857]'
+                  : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F2EFE9]'
+              }`}
+            >
+              {isSelectedWatched ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Watching</span>
+                </>
+              ) : (
+                <>
+                  <Bookmark className="h-3.5 w-3.5" />
+                  <span>Watch</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <HealthBadge
               tier={selectedAsset.health.tier}
               label={selectedAsset.health.tierLabel}
               score={selectedAsset.health.score}
             />
+            {selectedAsset.mintSafety?.rpcSlot && (
+              <span className="font-mono-num text-[11px] text-[#525866]">
+                RPC Slot {selectedAsset.mintSafety.rpcSlot.toLocaleString()}
+              </span>
+            )}
           </div>
 
           <p className="rounded-lg bg-[#FAF9F5] p-2.5 text-xs leading-relaxed text-[#0F172A]">
@@ -420,13 +521,24 @@ export function HealthInspectorRail({
                   ? CheckCircle2
                   : check.status === 'caution'
                     ? AlertTriangle
-                    : ShieldAlert;
+                    : check.status === 'warn'
+                      ? ShieldAlert
+                      : Info;
               const iconColor =
                 check.status === 'pass'
                   ? 'text-[#00A86B]'
                   : check.status === 'caution'
                     ? 'text-[#D97706]'
-                    : 'text-[#D92D20]';
+                    : check.status === 'warn'
+                      ? 'text-[#D92D20]'
+                      : 'text-[#525866]';
+
+              const sourceBadge =
+                check.sourceKind === 'rpc'
+                  ? 'RPC'
+                  : check.sourceKind === 'pool'
+                    ? 'DEX Pool'
+                    : 'Market';
 
               return (
                 <div
@@ -435,9 +547,15 @@ export function HealthInspectorRail({
                 >
                   <div className="flex items-start gap-2">
                     <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`} />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-[#0F172A]">
-                        {check.label}: <span className="font-semibold">{check.summary}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-[#0F172A]">
+                          {check.label}:{' '}
+                          <span className="font-semibold">{check.summary}</span>
+                        </div>
+                        <span className="shrink-0 rounded bg-[#F2EFE9] px-1.5 py-0.5 text-[10px] font-semibold text-[#525866]">
+                          {sourceBadge}
+                        </span>
                       </div>
                       <p className="mt-0.5 text-xs leading-snug text-[#525866]">
                         {check.detail}
@@ -456,7 +574,7 @@ export function HealthInspectorRail({
                   type="button"
                   disabled={isCheckingOnChain}
                   onClick={() => onRunDeepCheck(selectedAsset)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#00A86B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#008F5B] disabled:opacity-60"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#00A86B] px-3 text-xs font-semibold text-white hover:bg-[#008F5B] disabled:opacity-60"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>
@@ -481,7 +599,7 @@ export function HealthInspectorRail({
               </>
             ) : (
               <span className="text-xs text-[#525866]">
-                24h activity {formatCompactUsd(selectedAsset.volume24hUsd)} · {selectedAsset.sourceLabel}
+                24h vol {formatCompactUsd(selectedAsset.volume24hUsd)} · {selectedAsset.sourceLabel}
               </span>
             )}
           </div>

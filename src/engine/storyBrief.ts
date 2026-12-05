@@ -1,5 +1,5 @@
-import { formatAgeLabel, formatCompactUsd, formatSignedPct, formatUsd } from './formatters';
-import type { HealthCheckResult, PlainEnglishStory, PulseAsset } from './types';
+import { formatAgeAgo, formatCompactUsd, formatSignedPct, formatUsd } from './formatters';
+import type { HealthCheckResult, PlainEnglishStory, PulseAsset, SolanaMintSafety } from './types';
 
 export interface StoryInput {
   symbol: string;
@@ -8,12 +8,14 @@ export interface StoryInput {
   priceUsd: number;
   priceChange1hPct: number | null;
   priceChange24hPct: number;
+  priceChange7dPct?: number | null;
   volume24hUsd: number;
   liquidityUsd: number | null;
   marketCapUsd: number | null;
   poolAgeDays: number | null;
   buySharePct: number | null;
   dexName: string | null;
+  mintSafety?: SolanaMintSafety | null;
 }
 
 const STABLE_OR_WRAPPED_SYMBOLS = new Set([
@@ -26,6 +28,7 @@ const STABLE_OR_WRAPPED_SYMBOLS = new Set([
   'GUSD',
   'BUSD',
   'EURC',
+  'EURCV',
   'RLUSD',
   'PYUSD',
   'DAI',
@@ -33,12 +36,28 @@ const STABLE_OR_WRAPPED_SYMBOLS = new Set([
   'USDS',
   'USDG',
   'USDE',
+  'SOFID',
   'CBBTC',
   'WBTC',
   'WETH',
   'WSOL',
+  'BBSOL',
   'SOLVBTC',
 ]);
+
+// Verified CoinGecko IDs that represent wrapped/derivative duplicates of SOL
+export const WRAPPED_SOL_COINGECKO_IDS = new Set([
+  'wrapped-solana',
+  'bybit-staked-sol',
+  'wrapped-staked-sol',
+  'binance-staked-sol',
+  'jito-staked-sol',
+  'marinade-staked-sol',
+]);
+
+export function isDuplicateSolVariant(coingeckoId: string | null | undefined): boolean {
+  return Boolean(coingeckoId && WRAPPED_SOL_COINGECKO_IDS.has(coingeckoId));
+}
 
 export function isStableOrWrappedSymbol(
   symbol: string,
@@ -75,16 +94,16 @@ export function buildPlainEnglishStory(
   const abs24 = Math.abs(input.priceChange24hPct);
   const directionVerb =
     input.priceChange24hPct >= 8
-      ? 'jumps'
+      ? 'rallies'
       : input.priceChange24hPct >= 1.5
         ? 'climbs'
         : input.priceChange24hPct <= -8
-          ? 'slides'
+          ? 'drops'
           : input.priceChange24hPct <= -1.5
             ? 'dips'
             : 'holds steady';
 
-  let badgeText = 'Solana Mover';
+  let badgeText = 'Solana Ecosystem';
   if (input.category === 'tokenized-stocks') badgeText = 'Tokenized Stock';
   if (input.category === 'rwa-trending') badgeText = 'Real-World Asset';
   if (input.category === 'fresh-pools') badgeText = 'Fresh Pool';
@@ -92,25 +111,29 @@ export function buildPlainEnglishStory(
   const headline =
     input.category === 'tokenized-stocks'
       ? `${input.name} (${ticker}) ${directionVerb} ${formatSignedPct(input.priceChange24hPct)} to ${formatUsd(input.priceUsd)}`
-      : `${ticker} ${directionVerb} ${formatSignedPct(input.priceChange24hPct)} on ${formatCompactUsd(input.volume24hUsd)} daily activity`;
+      : `${ticker} ${directionVerb} ${formatSignedPct(input.priceChange24hPct)} on ${formatCompactUsd(input.volume24hUsd)} 24h volume`;
 
   const sentences: string[] = [];
 
   if (input.category === 'tokenized-stocks') {
+    const venueNote =
+      input.liquidityUsd !== null
+        ? `with ${formatCompactUsd(input.liquidityUsd)} in its Solana pool`
+        : 'on CoinGecko Markets';
     sentences.push(
-      `This on-chain stock tracker sits at ${formatUsd(input.priceUsd)} today, ${
-        abs24 >= 5 ? 'making a noticeable move' : 'trading calmly'
-      } with ${formatCompactUsd(input.volume24hUsd)} in 24-hour volume.`
+      `This 24/7 tokenized equity trades at ${formatUsd(input.priceUsd)}, ${
+        abs24 >= 5 ? 'making a sharp move' : 'trading calmly'
+      } ${venueNote}.`
     );
   } else if (input.category === 'rwa-trending') {
     sentences.push(
       `Real-world commodity and treasury demand moved ${input.name} ${formatSignedPct(input.priceChange24hPct)} over the past day.`
     );
   } else if (input.category === 'fresh-pools') {
-    const age = formatAgeLabel(input.poolAgeDays);
+    const ago = formatAgeAgo(input.poolAgeDays);
     const venue = input.dexName ? ` on ${input.dexName}` : ' on Solana';
     sentences.push(
-      `Launched ${age}${venue}, seeing ${formatCompactUsd(input.volume24hUsd)} in trading activity with ${formatCompactUsd(input.liquidityUsd)} in the pool.`
+      `Launched ${ago}${venue}, recording ${formatCompactUsd(input.volume24hUsd)} in 24h swaps against ${formatCompactUsd(input.liquidityUsd)} pool depth.`
     );
   } else {
     const turnover =
@@ -119,35 +142,59 @@ export function buildPlainEnglishStory(
         : null;
     if (turnover !== null && turnover > 25) {
       sentences.push(
-        `Heavy interest today: ${formatCompactUsd(input.volume24hUsd)} changed hands—about ${turnover.toFixed(0)}% of its market size.`
+        `Heavy global turnover: ${formatCompactUsd(input.volume24hUsd)} traded over 24h on CoinGecko—about ${turnover.toFixed(0)}% of market size.`
       );
     } else {
       sentences.push(
-        `Trading at ${formatUsd(input.priceUsd)} with ${formatCompactUsd(input.volume24hUsd)} in 24-hour volume across Solana markets.`
+        `Trading at ${formatUsd(input.priceUsd)} with ${formatCompactUsd(input.volume24hUsd)} in global 24h CoinGecko volume.`
       );
     }
   }
 
   if (input.buySharePct !== null) {
     if (input.buySharePct >= 56) {
-      sentences.push(`Buyers outpace sellers (${input.buySharePct}% buy orders today).`);
+      sentences.push(`Buyers outpace sellers on-chain (${input.buySharePct}% buy orders).`);
     } else if (input.buySharePct <= 44) {
-      sentences.push(`More sellers than buyers right now (${100 - input.buySharePct}% sell orders).`);
+      sentences.push(`Sellers outnumber buyers on-chain (${100 - input.buySharePct}% sell orders).`);
     } else {
-      sentences.push(`Buyers and sellers are fairly balanced (${input.buySharePct}% buy orders).`);
+      sentences.push(`Two-way DEX flow is balanced (${input.buySharePct}% buys).`);
     }
   } else if (input.priceChange1hPct !== null && Math.abs(input.priceChange1hPct) >= 2) {
+    const reversing =
+      (input.priceChange24hPct < 0 && input.priceChange1hPct > 0) ||
+      (input.priceChange24hPct > 0 && input.priceChange1hPct < 0);
     sentences.push(
-      `Last-hour momentum is ${formatSignedPct(input.priceChange1hPct)}, signaling fresh short-term activity.`
+      reversing
+        ? `Reversing slightly in the last hour (${formatSignedPct(input.priceChange1hPct)}).`
+        : `Last-hour momentum sits at ${formatSignedPct(input.priceChange1hPct)}.`
     );
   }
 
-  const safetyTakeaway =
-    health.tier === 'green'
-      ? 'Health check looks solid: deep liquidity and clean safety signals.'
-      : health.tier === 'amber'
-        ? `Watch closely: ${health.checks.find((c) => c.status !== 'pass')?.summary ?? 'moderate risk flags present'}.`
-        : `Heads up: ${health.checks.find((c) => c.status === 'warn')?.summary ?? 'thin pool or open mint controls'}.`;
+  // Distinct, factual second takeaway — never repeat generic boilerplate
+  let safetyTakeaway = '';
+  if (health.tier === 'red') {
+    const warn = health.checks.find((c) => c.status === 'warn');
+    safetyTakeaway = `Heads up: ${warn?.summary ?? 'thin pool or open mint controls'}.`;
+  } else if (health.tier === 'amber') {
+    const caution = health.checks.find((c) => c.status === 'caution');
+    safetyTakeaway = `Watch closely: ${caution?.summary ?? 'moderate risk flags present'}.`;
+  } else if (input.mintSafety?.verifiedOnChain) {
+    safetyTakeaway = input.mintSafety.isRegulatedIssuerAsset
+      ? 'Token-2022 regulated issuer controls verified on Solana RPC.'
+      : 'Mint and freeze authorities verified disabled on Solana RPC.';
+  } else if (input.liquidityUsd !== null && input.category !== 'fresh-pools') {
+    const venue = input.dexName ? `${input.dexName} pool` : 'Top Solana pool';
+    safetyTakeaway = `${venue} holds ${formatCompactUsd(input.liquidityUsd)} in measured depth.`;
+  } else if (
+    input.priceChange7dPct !== null &&
+    input.priceChange7dPct !== undefined &&
+    Math.abs(input.priceChange7dPct - input.priceChange24hPct) >= 5
+  ) {
+    safetyTakeaway =
+      input.priceChange7dPct > 0 && input.priceChange24hPct < 0
+        ? `Still ${formatSignedPct(input.priceChange7dPct)} over 7 days despite today’s pullback.`
+        : `Extends a ${formatSignedPct(input.priceChange7dPct)} 7-day trend.`;
+  }
 
   return {
     headline,
@@ -160,7 +207,10 @@ export function buildPlainEnglishStory(
 export interface DailyLeadBrief {
   title: string;
   deck: string;
+  moodLabel: 'Broad Rally' | 'Broad Pullback' | 'Mixed Session';
+  moodTone: 'green' | 'coral' | 'amber';
   moverCount: number;
+  measuredCount: number;
   greenCount: number;
   topMoverSymbol: string | null;
   leadAsset: PulseAsset | null;
@@ -169,37 +219,44 @@ export interface DailyLeadBrief {
 export function selectLeadConsumerAsset(assets: PulseAsset[]): PulseAsset | null {
   if (assets.length === 0) return null;
 
-  // Prefer established, consumer-safe, Solana-verifiable non-stablecoin assets that pass green or amber health
-  const verifiedMintPool = assets.filter(
+  // Prefer established, consumer-safe, Solana-verifiable non-stablecoin assets with measured pool depth or green/amber status
+  const measuredMintPool = assets.filter(
     (a) =>
       a.solanaMint !== null &&
+      !isDuplicateSolVariant(a.coingeckoId) &&
       (a.category === 'solana-movers' || a.category === 'tokenized-stocks') &&
       !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
       isConsumerSafeAssetName(a.name, a.symbol) &&
+      a.health.hasMeasuredPoolLiquidity &&
       a.health.tier !== 'red'
   );
 
-  const curatedPool =
-    verifiedMintPool.length > 0
-      ? verifiedMintPool
+  const verifiedMintPool =
+    measuredMintPool.length > 0
+      ? measuredMintPool
       : assets.filter(
           (a) =>
+            a.solanaMint !== null &&
+            !isDuplicateSolVariant(a.coingeckoId) &&
             (a.category === 'solana-movers' || a.category === 'tokenized-stocks') &&
             !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
             isConsumerSafeAssetName(a.name, a.symbol) &&
             a.health.tier !== 'red'
         );
 
-  const candidates =
-    curatedPool.length > 0
-      ? curatedPool
+  const curatedPool =
+    verifiedMintPool.length > 0
+      ? verifiedMintPool
       : assets.filter(
           (a) =>
+            !isDuplicateSolVariant(a.coingeckoId) &&
+            (a.category === 'solana-movers' || a.category === 'tokenized-stocks') &&
             !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
-            isConsumerSafeAssetName(a.name, a.symbol)
+            isConsumerSafeAssetName(a.name, a.symbol) &&
+            a.health.tier !== 'red'
         );
 
-  const pool = candidates.length > 0 ? candidates : assets;
+  const pool = curatedPool.length > 0 ? curatedPool : assets;
   return [...pool].sort(
     (a, b) => Math.abs(b.priceChange24hPct) - Math.abs(a.priceChange24hPct)
   )[0];
@@ -209,8 +266,11 @@ export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
   if (assets.length === 0) {
     return {
       title: 'Waiting for today’s live Solana market snapshot',
-      deck: 'Refresh to pull live CoinGecko prices, tokenized stocks, and on-chain safety checks.',
+      deck: 'Refresh to pull live CoinGecko prices, tokenized stocks, and Solana pool checks.',
+      moodLabel: 'Mixed Session',
+      moodTone: 'amber',
       moverCount: 0,
+      measuredCount: 0,
       greenCount: 0,
       topMoverSymbol: null,
       leadAsset: null,
@@ -218,19 +278,54 @@ export function buildDailyLeadBrief(assets: PulseAsset[]): DailyLeadBrief {
   }
 
   const top = selectLeadConsumerAsset(assets) ?? assets[0];
-  const greenCount = assets.filter((a) => a.health.tier === 'green').length;
+  const measuredAssets = assets.filter((a) => a.health.hasMeasuredPoolLiquidity);
+  const greenCount = measuredAssets.filter((a) => a.health.tier === 'green').length;
+
+  const activeCore = assets.filter(
+    (a) =>
+      !isStableOrWrappedSymbol(a.symbol, a.priceUsd, a.priceChange24hPct) &&
+      !isDuplicateSolVariant(a.coingeckoId)
+  );
+  const gainers = activeCore.filter((a) => a.priceChange24hPct > 0.5).length;
+  const decliners = activeCore.filter((a) => a.priceChange24hPct < -0.5).length;
+
+  const moodLabel: DailyLeadBrief['moodLabel'] =
+    gainers >= Math.max(3, decliners * 1.4)
+      ? 'Broad Rally'
+      : decliners >= Math.max(3, gainers * 1.4)
+        ? 'Broad Pullback'
+        : 'Mixed Session';
+  const moodTone: DailyLeadBrief['moodTone'] =
+    moodLabel === 'Broad Rally' ? 'green' : moodLabel === 'Broad Pullback' ? 'coral' : 'amber';
+
   const stockAsset = assets.find(
     (a) => a.category === 'tokenized-stocks' && a.id !== top.id
   );
 
+  const absMove = Math.abs(top.priceChange24hPct).toFixed(2);
+  const title =
+    top.priceChange24hPct <= -0.5
+      ? `${top.name} fell ${absMove}% in 24 hours`
+      : top.priceChange24hPct >= 0.5
+        ? `${top.name} climbed +${absMove}% in 24 hours`
+        : `${top.name} holds steady over 24 hours`;
+
+  const healthClause =
+    measuredAssets.length > 0
+      ? `${greenCount} of ${measuredAssets.length} pool-checked tokens pass our steady-liquidity bar.`
+      : `${assets.length} assets tracked across CoinGecko markets.`;
+
   const stockClause = stockAsset
-    ? ` Meanwhile, tokenized stock ${stockAsset.symbol.toUpperCase()} sits at ${formatUsd(stockAsset.priceUsd)} (${formatSignedPct(stockAsset.priceChange24hPct)}).`
+    ? ` Tokenized stock ${stockAsset.symbol.toUpperCase()} sits at ${formatUsd(stockAsset.priceUsd)} (${formatSignedPct(stockAsset.priceChange24hPct)}).`
     : '';
 
   return {
-    title: `${top.name} (${top.symbol.toUpperCase()}) leads today’s Solana pulse at ${formatSignedPct(top.priceChange24hPct)}`,
-    deck: `${greenCount} of ${assets.length} tracked assets pass our steady-liquidity health bar today.${stockClause}`,
+    title,
+    deck: `Biggest move among featured Solana assets today (${top.symbol.toUpperCase()} at ${formatUsd(top.priceUsd)}). ${healthClause}${stockClause}`,
+    moodLabel,
+    moodTone,
     moverCount: assets.length,
+    measuredCount: measuredAssets.length,
     greenCount,
     topMoverSymbol: top.symbol.toUpperCase(),
     leadAsset: top,

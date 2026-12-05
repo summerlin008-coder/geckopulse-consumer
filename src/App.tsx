@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowUpDown,
   Bookmark,
   Filter,
   Search,
   Share2,
   ShieldCheck,
   Sparkles,
+  TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import { HeaderBar } from './components/HeaderBar';
@@ -38,6 +40,7 @@ import { buildDeterministicSandboxAssets } from './services/sandboxData';
 import { DEFAULT_SOLANA_RPC_URL, fetchSolanaSlot } from './services/solanaRpc';
 
 type FeedTab = 'pulse' | 'stocks' | 'pools' | 'precheck';
+type FeedSort = 'volume' | 'movers' | 'health';
 
 const WATCHLIST_KEY = 'geckopulse.watchlist.v1';
 const RULES_KEY = 'geckopulse.rules.v1';
@@ -69,6 +72,7 @@ export function App() {
   const [poolsWarning, setPoolsWarning] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FeedTab>('pulse');
   const [healthFilter, setHealthFilter] = useState<'all' | HealthTier>('all');
+  const [sortBy, setSortBy] = useState<FeedSort>('volume');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<'watchlist' | 'health'>('watchlist');
@@ -165,9 +169,10 @@ export function App() {
 
   function handleEnableSandbox() {
     const sandboxAssets = buildDeterministicSandboxAssets();
+    const lead = buildDailyLeadBrief(sandboxAssets).leadAsset;
     setAssets(sandboxAssets);
     setPoolsWarning(null);
-    setSelectedAssetId(sandboxAssets[0].id);
+    setSelectedAssetId(lead?.id ?? sandboxAssets[0].id);
     setProvenance({
       mode: 'OFFLINE_SANDBOX',
       lastSyncedAt: new Date().toISOString(),
@@ -222,6 +227,13 @@ export function App() {
     return sum / tokenizedStockAssets.length;
   }, [tokenizedStockAssets]);
 
+  const shouldPinLead =
+    activeTab === 'pulse' &&
+    searchQuery.trim() === '' &&
+    healthFilter === 'all' &&
+    sortBy === 'volume' &&
+    Boolean(leadBrief.leadAsset);
+
   const filteredAssets = useMemo(() => {
     let base = assets;
     if (activeTab === 'pulse') {
@@ -247,8 +259,30 @@ export function App() {
           (a.solanaMint && a.solanaMint.toLowerCase().includes(q))
       );
     }
+
+    if (shouldPinLead && leadBrief.leadAsset) {
+      base = base.filter((a) => a.id !== leadBrief.leadAsset!.id);
+    }
+
+    if (sortBy === 'movers') {
+      return [...base].sort(
+        (a, b) => Math.abs(b.priceChange24hPct) - Math.abs(a.priceChange24hPct)
+      );
+    }
+    if (sortBy === 'health') {
+      return [...base].sort((a, b) => (b.health.score ?? -1) - (a.health.score ?? -1));
+    }
     return base;
-  }, [assets, tokenizedStockAssets, activeTab, healthFilter, searchQuery]);
+  }, [
+    assets,
+    tokenizedStockAssets,
+    activeTab,
+    healthFilter,
+    searchQuery,
+    shouldPinLead,
+    leadBrief.leadAsset,
+    sortBy,
+  ]);
 
   function handleToggleWatch(asset: PulseAsset) {
     setWatchedIds((prev) =>
@@ -262,6 +296,9 @@ export function App() {
     setCheckingMintId(asset.id);
     setSelectedAssetId(asset.id);
     setRailTab('health');
+    if (window.innerWidth < 1024) {
+      setMobileView('rail');
+    }
     try {
       const enriched = await runLiveSolanaTokenCheck(asset, settings);
       setAssets((prev) =>
@@ -332,6 +369,13 @@ export function App() {
     }
   }
 
+  const moodPillClass =
+    leadBrief.moodTone === 'green'
+      ? 'bg-[#DCFCE7] text-[#047857]'
+      : leadBrief.moodTone === 'coral'
+        ? 'bg-[#FEE4E2] text-[#B42318]'
+        : 'bg-[#FEF3C7] text-[#B45309]';
+
   return (
     <div className="min-h-screen bg-[#FAF9F5] text-[#0F172A]">
       <HeaderBar
@@ -346,9 +390,9 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-5 pb-24 sm:px-6 lg:pb-10">
+      <main className="mx-auto max-w-7xl px-4 py-4 pb-24 sm:px-6 sm:py-5 lg:pb-10">
         {provenance.errorMessage && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEE4E2]/70 p-4 text-sm">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEE4E2]/70 p-4 text-sm">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D92D20]" />
               <div>
@@ -364,14 +408,14 @@ export function App() {
               <button
                 type="button"
                 onClick={() => loadLiveFeeds(undefined, true)}
-                className="rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
+                className="h-9 rounded-lg bg-[#0F172A] px-3 text-xs font-semibold text-white hover:bg-[#1E293B]"
               >
                 Retry Live Sync
               </button>
               <button
                 type="button"
                 onClick={handleEnableSandbox}
-                className="rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+                className="h-9 rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
               >
                 Open Offline Demo Sandbox
               </button>
@@ -380,62 +424,79 @@ export function App() {
         )}
 
         {provenance.mode === 'OFFLINE_SANDBOX' && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FEF3C7]/70 px-4 py-2.5 text-xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FEF3C7]/70 px-4 py-2.5 text-xs">
             <span className="font-bold text-[#B45309]">
               DETERMINISTIC SIMULATION ONLY — Showing offline sample data instead of live CoinGecko quotes.
             </span>
             <button
               type="button"
               onClick={() => loadLiveFeeds(undefined, true)}
-              className="rounded-md bg-[#0F172A] px-3 py-1 font-semibold text-white"
+              className="h-8 rounded-md bg-[#0F172A] px-3 font-semibold text-white"
             >
               Reconnect Live API
             </button>
           </div>
         )}
 
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <nav
-            aria-label="Primary categories"
-            className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0"
-          >
-            {(
-              [
-                ['pulse', "Today's Pulse"],
-                ['stocks', 'Tokenized Stocks & RWA'],
-                ['pools', 'Fresh Solana Pools'],
-                ['precheck', 'Pre-Check Token'],
-              ] as Array<[FeedTab, string]>
-            ).map(([tabKey, label]) => (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tabKey);
-                  setMobileView('feed');
-                }}
-                className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold transition sm:text-sm ${
-                  activeTab === tabKey
-                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                    : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative min-w-0">
+            <nav
+              aria-label="Primary categories"
+              className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pr-4 sm:gap-2 sm:pr-0"
+            >
+              {(
+                [
+                  ['pulse', "Today's Pulse"],
+                  ['stocks', 'Tokenized Stocks'],
+                  ['pools', 'Fresh Pools'],
+                  ['precheck', 'Pre-Check'],
+                ] as Array<[FeedTab, string]>
+              ).map(([tabKey, label]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tabKey);
+                    setMobileView('feed');
+                  }}
+                  className={`h-10 shrink-0 rounded-full border px-3.5 text-xs font-semibold transition sm:h-9 sm:px-4 sm:text-sm ${
+                    activeTab === tabKey
+                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                      : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <div className="pointer-events-none absolute top-0 right-0 bottom-0 w-5 bg-gradient-to-l from-[#FAF9F5] to-transparent sm:hidden" />
+          </div>
 
           {activeTab !== 'precheck' && (
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1 sm:w-56">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[150px] flex-1 sm:w-48 sm:flex-none">
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#525866]" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search ticker or name"
-                  className="h-9 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-8 text-xs text-[#0F172A] focus:border-[#00A86B] focus:outline-none"
+                  placeholder="Search ticker"
+                  className="h-10 w-full rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-8 text-xs text-[#0F172A] focus:border-[#00A86B] focus:outline-none sm:h-9"
                 />
+              </div>
+
+              <div className="relative flex items-center">
+                <ArrowUpDown className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#525866]" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as FeedSort)}
+                  aria-label="Sort feed"
+                  className="h-10 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A] sm:h-9"
+                >
+                  <option value="volume">Most Traded</option>
+                  <option value="movers">Biggest Movers</option>
+                  <option value="health">Highest Score</option>
+                </select>
               </div>
 
               <div className="relative flex items-center">
@@ -444,12 +505,13 @@ export function App() {
                   value={healthFilter}
                   onChange={(e) => setHealthFilter(e.target.value as 'all' | HealthTier)}
                   aria-label="Filter by safety light"
-                  className="h-9 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A]"
+                  className="h-10 rounded-full border border-[#E5E0D8] bg-[#FFFFFF] pr-3 pl-7 text-xs font-semibold text-[#0F172A] sm:h-9"
                 >
-                  <option value="all">All health</option>
-                  <option value="green">Steady & Liquid</option>
+                  <option value="all">All tiers</option>
+                  <option value="green">Steady &amp; Liquid</option>
                   <option value="amber">Watch Closely</option>
                   <option value="red">Thin or High Risk</option>
+                  <option value="unverified">Market Snapshot</option>
                 </select>
               </div>
             </div>
@@ -464,24 +526,42 @@ export function App() {
           >
             {activeTab === 'pulse' && (
               <div className="overflow-hidden rounded-xl border border-[#E5E0D8] bg-[#FFFFFF]">
-                <div className="grid items-center gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_220px]">
+                <div className="grid items-center gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_208px] sm:p-5">
                   <div className="min-w-0">
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Morning Brief</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>Morning Brief</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${moodPillClass}`}
+                      >
+                        {leadBrief.moodTone === 'coral' ? (
+                          <TrendingDown className="h-3 w-3" />
+                        ) : (
+                          <TrendingUp className="h-3 w-3" />
+                        )}
+                        <span>{leadBrief.moodLabel}</span>
+                      </span>
+                      {leadBrief.measuredCount > 0 && (
+                        <span className="font-mono-num rounded-full bg-[#F2EFE9] px-2.5 py-0.5 text-[11px] font-semibold text-[#525866]">
+                          {leadBrief.greenCount}/{leadBrief.measuredCount} pool-checked pass
+                        </span>
+                      )}
                     </div>
+
                     <h1 className="mt-2.5 text-xl font-extrabold leading-tight tracking-tight text-[#0F172A] sm:text-2xl">
                       {leadBrief.title}
                     </h1>
                     <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-[#525866]">
                       {leadBrief.deck}
                     </p>
-                    <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                    <div className="mt-4 flex flex-wrap items-center gap-4">
                       <button
                         type="button"
                         onClick={() => setShareOpen(true)}
                         disabled={assets.length === 0}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#00A86B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#008F5B] disabled:opacity-50"
+                        className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#00A86B] px-4 text-xs font-semibold text-white hover:bg-[#008F5B] disabled:opacity-50"
                       >
                         <Share2 className="h-3.5 w-3.5" />
                         <span>Export Morning Card</span>
@@ -489,10 +569,10 @@ export function App() {
                       <button
                         type="button"
                         onClick={() => setActiveTab('precheck')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F172A] underline decoration-[#E5E0D8] underline-offset-4 hover:text-[#00A86B]"
                       >
                         <ShieldCheck className="h-3.5 w-3.5 text-[#00A86B]" />
-                        <span>Pre-Check Any Mint</span>
+                        <span>Pre-check any mint</span>
                       </button>
                     </div>
                   </div>
@@ -520,7 +600,7 @@ export function App() {
                       Wall Street stocks tracked on-chain alongside crypto
                     </h2>
                     <p className="mt-1 max-w-[66ch] text-xs leading-relaxed text-[#525866]">
-                      BackedFi xStocks use Solana Token-2022 regulated issuer controls for splits and redemptions. Tap Check safety on any ticker to inspect live on-chain mint status.
+                      BackedFi xStocks use Solana Token-2022 regulated issuer controls for custody and splits. Observed pool depth comes from GeckoTerminal; tap Check safety to inspect live RPC mint state.
                     </p>
                   </div>
                   <div className="flex items-center gap-4 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-4 py-2.5">
@@ -552,7 +632,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => loadLiveFeeds(undefined, true)}
-                  className="rounded-md bg-[#0F172A] px-3 py-1 font-semibold text-white"
+                  className="h-8 rounded-md bg-[#0F172A] px-3 font-semibold text-white"
                 >
                   Retry Pools
                 </button>
@@ -573,7 +653,7 @@ export function App() {
                   />
                 ))}
               </div>
-            ) : filteredAssets.length === 0 ? (
+            ) : filteredAssets.length === 0 && !shouldPinLead ? (
               <div className="rounded-xl border border-[#E5E0D8] bg-[#FFFFFF] p-8 text-center">
                 <p className="text-sm font-semibold text-[#0F172A]">
                   No assets match your current filter.
@@ -584,6 +664,47 @@ export function App() {
               </div>
             ) : (
               <div className="space-y-3">
+                {shouldPinLead && leadBrief.leadAsset && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-xs font-bold tracking-wide text-[#525866]">
+                        Featured Story
+                      </h2>
+                      <span className="text-[11px] font-medium text-[#525866]">
+                        Largest verified Solana 24h move
+                      </span>
+                    </div>
+                    <PulseCard
+                      asset={leadBrief.leadAsset}
+                      isSelected={selectedAsset?.id === leadBrief.leadAsset.id}
+                      isWatched={watchedIds.includes(leadBrief.leadAsset.id)}
+                      isCheckingOnChain={checkingMintId === leadBrief.leadAsset.id}
+                      featuredLabel="Featured Mover"
+                      onSelect={(item) => {
+                        setSelectedAssetId(item.id);
+                        setRailTab('health');
+                      }}
+                      onToggleWatch={handleToggleWatch}
+                      onRunDeepCheck={handleRunDeepCheck}
+                    />
+                  </div>
+                )}
+
+                {activeTab === 'pulse' && filteredAssets.length > 0 && (
+                  <div className="flex items-center justify-between px-1 pt-1">
+                    <h2 className="text-xs font-bold tracking-wide text-[#525866]">
+                      {sortBy === 'volume'
+                        ? 'Most Traded'
+                        : sortBy === 'movers'
+                          ? 'Sorted by 24h Move'
+                          : 'Sorted by Pool Health Score'}
+                    </h2>
+                    <span className="text-[11px] text-[#525866]">
+                      SOL + WSOL grouped
+                    </span>
+                  </div>
+                )}
+
                 {filteredAssets.map((asset) => (
                   <PulseCard
                     key={asset.id}
@@ -607,6 +728,7 @@ export function App() {
             <HealthInspectorRail
               selectedAsset={selectedAsset}
               watchlistAssets={watchlistAssets}
+              watchedIds={watchedIds}
               rules={rules}
               alerts={triggeredAlerts}
               solPriceUsd={solPriceUsd}
@@ -614,6 +736,7 @@ export function App() {
               activeTab={railTab}
               onTabChange={setRailTab}
               onSelectAsset={(asset) => setSelectedAssetId(asset.id)}
+              onToggleWatch={handleToggleWatch}
               onRemoveWatch={(id) =>
                 setWatchedIds((prev) => prev.filter((item) => item !== id))
               }
@@ -658,7 +781,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setMobileView('feed')}
-            className={`rounded-lg py-2 text-xs font-semibold ${
+            className={`h-11 rounded-lg text-xs font-semibold ${
               mobileView === 'feed'
                 ? 'bg-[#0F172A] text-white'
                 : 'bg-[#F2EFE9] text-[#0F172A]'
@@ -672,7 +795,7 @@ export function App() {
               setRailTab('watchlist');
               setMobileView('rail');
             }}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold ${
+            className={`inline-flex h-11 items-center justify-center gap-1 rounded-lg text-xs font-semibold ${
               mobileView === 'rail' && railTab === 'watchlist'
                 ? 'bg-[#0F172A] text-white'
                 : 'bg-[#F2EFE9] text-[#0F172A]'
@@ -687,7 +810,7 @@ export function App() {
               setRailTab('health');
               setMobileView('rail');
             }}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold ${
+            className={`inline-flex h-11 items-center justify-center gap-1 rounded-lg text-xs font-semibold ${
               mobileView === 'rail' && railTab === 'health'
                 ? 'bg-[#0F172A] text-white'
                 : 'bg-[#F2EFE9] text-[#0F172A]'
@@ -712,6 +835,7 @@ export function App() {
         open={settingsOpen}
         settings={settings}
         isSandbox={provenance.mode === 'OFFLINE_SANDBOX'}
+        isBgmPlaying={isBgmPlaying}
         onSave={(next) => {
           setSettings(next);
           loadLiveFeeds(next, true);
@@ -719,6 +843,9 @@ export function App() {
         onToggleSandbox={(enable) => {
           if (enable) handleEnableSandbox();
           else loadLiveFeeds(undefined, true);
+        }}
+        onToggleBgm={() => {
+          void handleToggleBgm();
         }}
         onClose={() => setSettingsOpen(false)}
       />

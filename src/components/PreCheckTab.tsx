@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
+  Info,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -61,7 +62,7 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
           Pre-Check Any Solana Token Before You Trade
         </h2>
         <p className="mt-1 max-w-[68ch] text-sm text-[#525866]">
-          Paste any Solana mint address to check live pool cash depth, pool age, buyer vs. seller balance, and real-time Solana Mint and Freeze Authorities in plain English.
+          Paste any Solana mint address to inspect observed DEX pool depth, pool age, buyer vs. seller balance, and live Solana Mint and Freeze Authorities in plain English.
         </p>
 
         <form
@@ -78,13 +79,13 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
               value={mintInput}
               onChange={(e) => setMintInput(e.target.value)}
               placeholder="Paste Solana token mint address"
-              className="font-mono-num w-full rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] py-2.5 pr-3 pl-9 text-xs text-[#0F172A] focus:border-[#00A86B] focus:bg-[#FFFFFF] focus:outline-none sm:text-sm"
+              className="font-mono-num h-11 w-full rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] pr-3 pl-9 text-xs text-[#0F172A] focus:border-[#00A86B] focus:bg-[#FFFFFF] focus:outline-none sm:text-sm"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#00A86B] px-5 text-sm font-semibold text-white hover:bg-[#008F5B] disabled:opacity-60"
+            className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#00A86B] px-5 text-sm font-semibold text-white hover:bg-[#008F5B] disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
             <span>{loading ? 'Checking Solana...' : 'Run Health Check'}</span>
@@ -98,7 +99,7 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
               key={preset.mint}
               type="button"
               onClick={() => runCheck(preset.mint)}
-              className="rounded-full border border-[#E5E0D8] bg-[#FAF9F5] px-3 py-1 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
+              className="h-9 rounded-full border border-[#E5E0D8] bg-[#FAF9F5] px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9]"
             >
               {preset.label}
             </button>
@@ -144,7 +145,10 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
                   result.priceChange24hPct >= 0 ? 'text-[#00A86B]' : 'text-[#D92D20]'
                 }`}
               >
-                {formatSignedPct(result.priceChange24hPct)} (24h) · Pool {formatCompactUsd(result.liquidityUsd)}
+                {formatSignedPct(result.priceChange24hPct)} (24h) ·{' '}
+                {result.liquidityUsd !== null
+                  ? `Pool ${formatCompactUsd(result.liquidityUsd)}`
+                  : 'Pool depth not measured'}
               </div>
             </div>
           </div>
@@ -160,25 +164,31 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
                   ? CheckCircle2
                   : check.status === 'caution'
                     ? AlertTriangle
-                    : ShieldAlert;
+                    : check.status === 'warn'
+                      ? ShieldAlert
+                      : Info;
               const tone =
                 check.status === 'pass'
                   ? 'border-[#BBF7D0] bg-[#DCFCE7]/30'
                   : check.status === 'caution'
                     ? 'border-[#FDE68A] bg-[#FEF3C7]/40'
-                    : 'border-[#FECACA] bg-[#FEE4E2]/40';
+                    : check.status === 'warn'
+                      ? 'border-[#FECACA] bg-[#FEE4E2]/40'
+                      : 'border-[#E5E0D8] bg-[#FAF9F5]';
               const iconColor =
                 check.status === 'pass'
                   ? 'text-[#00A86B]'
                   : check.status === 'caution'
                     ? 'text-[#D97706]'
-                    : 'text-[#D92D20]';
+                    : check.status === 'warn'
+                      ? 'text-[#D92D20]'
+                      : 'text-[#525866]';
 
               return (
                 <div key={check.id} className={`rounded-lg border p-3 ${tone}`}>
                   <div className="flex items-start gap-2">
                     <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`} />
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-[#0F172A]">{check.label}</div>
                       <div className="mt-0.5 text-sm font-semibold text-[#0F172A]">
                         {check.summary}
@@ -195,9 +205,9 @@ export function PreCheckTab({ onLookupMint, onAddToFeedAndWatch }: PreCheckTabPr
             <button
               type="button"
               onClick={() => onAddToFeedAndWatch(result)}
-              className="rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]"
+              className="h-10 rounded-lg bg-[#0F172A] px-4 text-xs font-semibold text-white hover:bg-[#1E293B]"
             >
-              Add to Watchlist & Inspect
+              Add to Watchlist &amp; Inspect
             </button>
             {result.solanaMint && (
               <a

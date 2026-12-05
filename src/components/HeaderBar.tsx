@@ -45,7 +45,7 @@ export function HeaderBar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#E5E0D8] bg-[#FFFFFF]/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-[52px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2.5 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
           <img
             src="./assets/geckopulse-mark.png"
@@ -69,7 +69,7 @@ export function HeaderBar({
             type="button"
             onClick={onRefresh}
             title="Refresh live CoinGecko & Solana RPC data"
-            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${badgeClass}`}
+            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold sm:inline-flex ${badgeClass}`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
@@ -88,7 +88,7 @@ export function HeaderBar({
             type="button"
             onClick={onRefresh}
             aria-label="Refresh market feed"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F2EFE9] sm:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F2EFE9] sm:hidden"
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
@@ -98,25 +98,26 @@ export function HeaderBar({
             onClick={onToggleBgm}
             aria-label={isBgmPlaying ? 'Pause ambient background music' : 'Play ambient background music'}
             aria-pressed={isBgmPlaying}
-            title={isBgmPlaying ? 'Pause ambient BGM' : 'Play ambient BGM (Google Flow Music)'}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+            title={isBgmPlaying ? 'Pause ambient morning audio' : 'Play ambient morning audio'}
+            className={`hidden h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition sm:inline-flex ${
               isBgmPlaying
                 ? 'border-[#BBF7D0] bg-[#DCFCE7] text-[#047857] hover:bg-[#BBF7D0]/60'
                 : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]'
             }`}
           >
             {isBgmPlaying ? (
-              <Volume2 className="h-4 w-4" />
+              <Volume2 className="h-3.5 w-3.5" />
             ) : (
-              <VolumeX className="h-4 w-4" />
+              <VolumeX className="h-3.5 w-3.5" />
             )}
+            <span className="hidden lg:inline">{isBgmPlaying ? 'Audio On' : 'Audio'}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="API & RPC Settings"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A]"
+            aria-label="API, Audio & RPC Settings"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#E5E0D8] bg-[#FFFFFF] text-[#525866] hover:bg-[#F2EFE9] hover:text-[#0F172A] sm:h-9 sm:w-9"
           >
             <SlidersHorizontal className="h-4 w-4" />
           </button>
@@ -124,7 +125,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={onOpenShare}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#00A86B] px-3 text-xs font-semibold text-white transition hover:bg-[#008F5B]"
+            className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-[#00A86B] px-3.5 text-xs font-semibold text-white transition hover:bg-[#008F5B] sm:h-9 sm:px-3"
           >
             <Share2 className="h-3.5 w-3.5" />
             <span>Share Brief</span>

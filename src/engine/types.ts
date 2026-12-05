@@ -4,7 +4,7 @@ export type AssetCategory =
   | 'fresh-pools'
   | 'rwa-trending';
 
-export type HealthTier = 'green' | 'amber' | 'red';
+export type HealthTier = 'green' | 'amber' | 'red' | 'unverified';
 
 export interface SolanaMintSafety {
   mintAddress: string;
@@ -23,7 +23,8 @@ export interface SolanaMintSafety {
 export interface HealthCheckItem {
   id: string;
   label: string;
-  status: 'pass' | 'caution' | 'warn';
+  sourceKind: 'pool' | 'market' | 'rpc';
+  status: 'pass' | 'caution' | 'warn' | 'info';
   summary: string;
   detail: string;
 }
@@ -47,11 +48,12 @@ export interface HealthCheckInput {
 }
 
 export interface HealthCheckResult {
-  score: number;
+  score: number | null;
   tier: HealthTier;
   tierLabel: string;
   consumerSummary: string;
   buySharePct: number | null;
+  hasMeasuredPoolLiquidity: boolean;
   checks: HealthCheckItem[];
 }
 
@@ -89,7 +91,12 @@ export interface PulseAsset {
   mintSafety: SolanaMintSafety | null;
   health: HealthCheckResult;
   story: PlainEnglishStory;
-  sourceLabel: 'CoinGecko Markets' | 'CoinGecko RWAs' | 'GeckoTerminal Onchain' | 'Solana RPC + GeckoTerminal';
+  sourceLabel:
+    | 'CoinGecko Markets'
+    | 'CoinGecko + GeckoTerminal'
+    | 'CoinGecko RWAs'
+    | 'GeckoTerminal Onchain'
+    | 'Solana RPC + GeckoTerminal';
   updatedAt: string;
 }
 

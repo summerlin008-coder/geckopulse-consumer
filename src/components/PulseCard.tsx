@@ -10,6 +10,7 @@ interface PulseCardProps {
   isSelected: boolean;
   isWatched: boolean;
   isCheckingOnChain: boolean;
+  featuredLabel?: string;
   onSelect: (asset: PulseAsset) => void;
   onToggleWatch: (asset: PulseAsset) => void;
   onRunDeepCheck: (asset: PulseAsset) => void;
@@ -20,6 +21,7 @@ export function PulseCard({
   isSelected,
   isWatched,
   isCheckingOnChain,
+  featuredLabel,
   onSelect,
   onToggleWatch,
   onRunDeepCheck,
@@ -64,34 +66,37 @@ export function PulseCard({
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h3 className="truncate text-sm font-bold text-[#0F172A] sm:text-base">
+              <h3 className="text-sm font-bold text-[#0F172A] sm:text-base">
                 {asset.name}
               </h3>
               <span className="font-mono-num shrink-0 rounded bg-[#F2EFE9] px-1.5 py-0.5 text-[11px] font-semibold text-[#525866]">
                 {asset.symbol.toUpperCase()}
               </span>
-              <span className="hidden rounded-full bg-[#F2EFE9] px-2 py-0.5 text-[11px] font-medium text-[#525866] sm:inline">
-                {asset.story.badgeText}
-              </span>
+              {featuredLabel ? (
+                <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
+                  {featuredLabel}
+                </span>
+              ) : (
+                <span className="hidden rounded-full bg-[#F2EFE9] px-2 py-0.5 text-[11px] font-medium text-[#525866] sm:inline">
+                  {asset.story.badgeText}
+                </span>
+              )}
             </div>
-            <p className="mt-0.5 truncate text-xs text-[#525866]">
-              24h activity {formatCompactUsd(asset.volume24hUsd)}
-              {asset.liquidityUsd !== null
-                ? ` · Pool ${formatCompactUsd(asset.liquidityUsd)}`
-                : asset.marketCapUsd
-                  ? ` · Size ${formatCompactUsd(asset.marketCapUsd)}`
-                  : ''}
-            </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
           {hasSparkline ? (
             <div className="hidden sm:block">
-              <Sparkline points={asset.sparkline7d} positive={positive} />
+              <Sparkline
+                points={asset.sparkline7d}
+                positive24h={positive}
+                width={108}
+                height={30}
+              />
             </div>
           ) : asset.health.buySharePct !== null ? (
-            <div className="hidden w-24 sm:block" title="24h Buyers vs Sellers">
+            <div className="hidden w-24 sm:block" title="24h Observed Buyers vs Sellers">
               <div className="flex justify-between text-[10px] font-semibold text-[#525866]">
                 <span>{asset.health.buySharePct}% buys</span>
                 <span>{100 - asset.health.buySharePct}%</span>
@@ -114,10 +119,45 @@ export function PulseCard({
                 positive ? 'text-[#00A86B]' : 'text-[#D92D20]'
               }`}
             >
-              {formatSignedPct(asset.priceChange24hPct)} today
+              {formatSignedPct(asset.priceChange24hPct)} 24h
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Dedicated wrapping metadata + mobile chart row so values never truncate at 390px */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-[#525866]">
+        <div className="font-mono-num flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span>24h vol {formatCompactUsd(asset.volume24hUsd)}</span>
+          {asset.liquidityUsd !== null ? (
+            <span>· Pool {formatCompactUsd(asset.liquidityUsd)}</span>
+          ) : asset.marketCapUsd ? (
+            <span>· Cap {formatCompactUsd(asset.marketCapUsd)}</span>
+          ) : null}
+        </div>
+
+        {hasSparkline ? (
+          <div className="sm:hidden">
+            <Sparkline
+              points={asset.sparkline7d}
+              positive24h={positive}
+              width={88}
+              height={24}
+            />
+          </div>
+        ) : asset.health.buySharePct !== null ? (
+          <div className="flex items-center gap-2 sm:hidden">
+            <span className="font-mono-num text-[11px] font-semibold text-[#525866]">
+              {asset.health.buySharePct}% buys
+            </span>
+            <div className="flex h-1.5 w-16 overflow-hidden rounded-full bg-[#FEE4E2]">
+              <div
+                className="bg-[#00A86B]"
+                style={{ width: `${asset.health.buySharePct}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="mt-3 border-t border-[#F2EFE9] pt-3">
@@ -125,7 +165,8 @@ export function PulseCard({
           {asset.story.headline}
         </p>
         <p className="mt-1 max-w-[72ch] text-sm leading-relaxed text-[#525866]">
-          {asset.story.whyMoving} {asset.story.safetyTakeaway}
+          {asset.story.whyMoving}
+          {asset.story.safetyTakeaway ? ` ${asset.story.safetyTakeaway}` : ''}
         </p>
       </div>
 
@@ -139,7 +180,7 @@ export function PulseCard({
           {asset.mintSafety?.verifiedOnChain && (
             <span className="inline-flex items-center gap-1 rounded-full border border-[#E5E0D8] bg-[#FAF9F5] px-2.5 py-0.5 text-[11px] font-medium text-[#0F172A]">
               <ShieldCheck className="h-3.5 w-3.5 text-[#00A86B]" />
-              On-chain checked
+              RPC checked
             </span>
           )}
         </div>
@@ -153,7 +194,7 @@ export function PulseCard({
               type="button"
               disabled={isCheckingOnChain}
               onClick={() => onRunDeepCheck(asset)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9] disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F5] px-3 text-xs font-semibold text-[#0F172A] hover:bg-[#F2EFE9] disabled:opacity-60 sm:h-8 sm:px-2.5"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-[#00A86B]" />
               <span>{isCheckingOnChain ? 'Checking...' : 'Check safety'}</span>
@@ -163,7 +204,7 @@ export function PulseCard({
           <button
             type="button"
             onClick={() => onToggleWatch(asset)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition ${
+            className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition sm:h-8 ${
               isWatched
                 ? 'border-[#00A86B] bg-[#DCFCE7]/60 text-[#047857]'
                 : 'border-[#E5E0D8] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F2EFE9]'

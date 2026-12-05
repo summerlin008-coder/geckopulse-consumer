@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculatePoolAgeDays,
+  computeSeriesReturnPct,
+  formatAgeAgo,
   formatAgeLabel,
   formatCompactUsd,
   formatSignedPct,
@@ -13,6 +15,7 @@ import {
   buildDailyLeadBrief,
   buildPlainEnglishStory,
   isConsumerSafeAssetName,
+  isDuplicateSolVariant,
   isStableOrWrappedSymbol,
   selectLeadConsumerAsset,
 } from '../storyBrief';
@@ -38,11 +41,14 @@ describe('formatters', () => {
     expect(formatCompactUsd(null)).toBe('N/A');
   });
 
-  it('formats pool age and validates Solana base58 addresses', () => {
+  it('formats pool age labels grammatically and computes 7d series return', () => {
     expect(formatAgeLabel(0.25)).toBe('6 hours old');
     expect(formatAgeLabel(5)).toBe('5 days old');
-    expect(formatAgeLabel(420)).toBe('14 months old');
+    expect(formatAgeAgo(1)).toBe('1 day ago');
+    expect(formatAgeAgo(420)).toBe('14 months ago');
     expect(formatAgeLabel(800)).toBe('2.2 years old');
+    expect(computeSeriesReturnPct([100, 110, 120])).toBeCloseTo(20, 4);
+    expect(computeSeriesReturnPct([100])).toBeNull();
     expect(shortenAddress('JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN')).toBe('JUPyi...DvCN');
     expect(isValidSolanaAddress('JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN')).toBe(true);
     expect(isValidSolanaAddress('not-a-solana-address')).toBe(false);
@@ -51,7 +57,7 @@ describe('formatters', () => {
 });
 
 describe('evaluateAssetHealth', () => {
-  it('scores an established liquid Solana token with locked mint as Steady & Liquid (green)', () => {
+  it('scores an established liquid Solana token with observed pool and locked mint as Steady & Liquid (green)', () => {
     const res = evaluateAssetHealth({
       symbol: 'JUP',
       name: 'Jupiter',
@@ -84,6 +90,7 @@ describe('evaluateAssetHealth', () => {
     expect(res.tier).toBe('green');
     expect(res.tierLabel).toBe('Steady & Liquid');
     expect(res.score).toBeGreaterThanOrEqual(85);
+    expect(res.hasMeasuredPoolLiquidity).toBe(true);
     expect(res.buySharePct).toBe(54);
   });
 
@@ -154,19 +161,20 @@ describe('evaluateAssetHealth', () => {
     });
     expect(res.tier).toBe('red');
     expect(res.tierLabel).toBe('Thin or High Risk');
-    expect(res.score).toBeLessThan(46);
+    expect(res.score).not.toBeNull();
+    expect(res.score!).toBeLessThan(46);
   });
 
-  it('never labels unavailable pool depth as $0 thin pool', () => {
+  it('never fabricates pool liquidity or composite score from volume when pool depth is null', () => {
     const res = evaluateAssetHealth({
-      symbol: 'UNKNOWN',
-      name: 'Unindexed Mint',
+      symbol: 'LINK',
+      name: 'Chainlink',
       category: 'solana-movers',
-      priceUsd: 0,
-      priceChange24hPct: 0,
-      volume24hUsd: 0,
+      priceUsd: 7.04,
+      priceChange24hPct: -17.22,
+      volume24hUsd: 687_110_000,
       liquidityUsd: null,
-      marketCapUsd: null,
+      marketCapUsd: 5_390_000_000,
       poolAgeDays: null,
       buys24h: null,
       sells24h: null,
@@ -176,8 +184,11 @@ describe('evaluateAssetHealth', () => {
       mintSafety: null,
     });
     const liqCheck = res.checks.find((c) => c.id === 'liquidity');
-    expect(liqCheck?.summary).toBe('Pool depth unavailable');
-    expect(res.tier).toBe('green');
+    expect(liqCheck?.summary).toBe('Liquidity not measured');
+    expect(res.hasMeasuredPoolLiquidity).toBe(false);
+    expect(res.score).toBeNull();
+    expect(res.tier).toBe('unverified');
+    expect(res.tierLabel).toBe('Market Snapshot');
   });
 
   it('caps honeypots immediately into red risk tier', () => {
@@ -199,12 +210,12 @@ describe('evaluateAssetHealth', () => {
       mintSafety: null,
     });
     expect(res.tier).toBe('red');
-    expect(res.score).toBeLessThanOrEqual(20);
+    expect(res.score!).toBeLessThanOrEqual(20);
   });
 });
 
 describe('storyBrief & watchlistRules', () => {
-  it('generates plain-English Morning Brew style copy free of pro trading jargon', () => {
+  it('generates plain-English Morning Brew style copy free of pro trading jargon and boilerplate', () => {
     const health = evaluateAssetHealth({
       symbol: 'NVDAx',
       name: 'NVIDIA xStock',
@@ -240,8 +251,8 @@ describe('storyBrief & watchlistRules', () => {
       health
     );
     expect(story.headline).toContain('NVIDIA xStock');
-    expect(story.whyMoving).not.toMatch(/slippage|orderbook|TVL|degen/i);
-    expect(story.safetyTakeaway).toContain('Health check');
+    expect(story.whyMoving).not.toMatch(/slippage|orderbook|TVL|degen|across Solana markets/i);
+    expect(story.safetyTakeaway).toContain('$3.30M');
   });
 
   it('evaluates pulse rules deterministically and guards corrupt localStorage payloads', () => {
@@ -305,7 +316,7 @@ describe('storyBrief & watchlistRules', () => {
         },
         health
       ),
-      sourceLabel: 'CoinGecko Markets',
+      sourceLabel: 'CoinGecko + GeckoTerminal',
       updatedAt: '2026-12-05T12:00:00Z',
     };
 
@@ -336,13 +347,17 @@ describe('storyBrief & watchlistRules', () => {
 
     expect(safeParseSavedIds('{bad', ['solana'])).toEqual(['solana']);
     expect(safeParseRules('null', [])).toEqual([]);
-    expect(buildDailyLeadBrief([asset]).moverCount).toBe(1);
+    const brief = buildDailyLeadBrief([asset]);
+    expect(brief.moverCount).toBe(1);
+    expect(brief.title).toContain('Jupiter climbed +11.40% in 24 hours');
   });
 
-  it('filters stablecoins and unsafe names out of the daily lead spotlight', () => {
+  it('filters stablecoins, wrapped SOL IDs, and unsafe names out of the daily lead spotlight', () => {
     expect(isStableOrWrappedSymbol('usdt')).toBe(true);
     expect(isStableOrWrappedSymbol('USD1', 0.9986, 0.01)).toBe(true);
     expect(isStableOrWrappedSymbol('CBBTC')).toBe(true);
+    expect(isDuplicateSolVariant('wrapped-solana')).toBe(true);
+    expect(isDuplicateSolVariant('solana')).toBe(false);
     expect(isStableOrWrappedSymbol('NVDAx', 131.05, -9.0)).toBe(false);
     expect(isConsumerSafeAssetName('p=nis', 'P=NIS')).toBe(false);
     expect(isConsumerSafeAssetName('NVIDIA xStock', 'NVDAx')).toBe(true);
@@ -371,7 +386,7 @@ describe('storyBrief & watchlistRules', () => {
       priceUsd: 131.05,
       priceChange24hPct: -9.01,
       volume24hUsd: 20_000_000,
-      liquidityUsd: null,
+      liquidityUsd: 3_400_000,
       marketCapUsd: 118_000_000,
       poolAgeDays: 180,
       buys24h: null,
@@ -381,7 +396,14 @@ describe('storyBrief & watchlistRules', () => {
       gtScore: null,
       mintSafety: null,
     });
-    const makeAsset = (id: string, symbol: string, name: string, category: PulseAsset['category'], ch24: number, health: typeof usdtHealth): PulseAsset => ({
+    const makeAsset = (
+      id: string,
+      symbol: string,
+      name: string,
+      category: PulseAsset['category'],
+      ch24: number,
+      health: typeof usdtHealth
+    ): PulseAsset => ({
       id,
       coingeckoId: id,
       solanaMint: null,
@@ -407,10 +429,23 @@ describe('storyBrief & watchlistRules', () => {
       sparkline7d: [],
       mintSafety: null,
       health,
-      story: buildPlainEnglishStory({
-        symbol, name, category, priceUsd: 100, priceChange1hPct: null, priceChange24hPct: ch24,
-        volume24hUsd: 1_000_000, liquidityUsd: null, marketCapUsd: null, poolAgeDays: null, buySharePct: null, dexName: null
-      }, health),
+      story: buildPlainEnglishStory(
+        {
+          symbol,
+          name,
+          category,
+          priceUsd: 100,
+          priceChange1hPct: null,
+          priceChange24hPct: ch24,
+          volume24hUsd: 1_000_000,
+          liquidityUsd: null,
+          marketCapUsd: null,
+          poolAgeDays: null,
+          buySharePct: null,
+          dexName: null,
+        },
+        health
+      ),
       sourceLabel: 'CoinGecko Markets',
       updatedAt: '2026-12-05T12:00:00Z',
     });
@@ -420,5 +455,7 @@ describe('storyBrief & watchlistRules', () => {
       makeAsset('nvidia-xstock', 'NVDAx', 'NVIDIA xStock', 'tokenized-stocks', -9.01, nvdaHealth),
     ]);
     expect(lead?.symbol).toBe('NVDAx');
+    const brief = buildDailyLeadBrief([lead!]);
+    expect(brief.title).toBe('NVIDIA xStock fell 9.01% in 24 hours');
   });
 });
