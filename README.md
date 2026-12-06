@@ -3,6 +3,8 @@
 **Plain-English Solana Daily Pulse, Tokenized Stock Tracker & Pre-Swap Safety Companion**  
 Built for **Superteam Earn × CoinGecko API — Long Tail: Consumer Apps (Track 3)**.
 
+**Live Demo:** [summerlin008-coder.github.io/geckopulse-consumer](https://summerlin008-coder.github.io/geckopulse-consumer/) · **Demo Video (`01:36`):** [youtu.be/GMb2PjjVuqE](https://youtu.be/GMb2PjjVuqE)
+
 GeckoPulse turns complex on-chain Solana DEX data, Token-2022 tokenized equities (`xStocks`), and SPL mint permissions into a calm, Morning Brew × Robinhood style daily consumer briefing—zero trading-terminal jargon, zero hidden mock fallbacks, and instant shareable cards.
 
 ---
